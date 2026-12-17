@@ -1,17 +1,33 @@
 import { stages, type Priority } from "../domain.ts";
 import { Service, Incident } from "./models.ts";
+import { createHash } from "node:crypto";
+import { Types } from "mongoose";
 
 export async function seedDemo(accountId: string) {
-  if (await Service.exists({ accountId })) return;
-  const services = await Service.insertMany(
-    [
-      "Checkout API",
-      "Payments",
-      "Search",
-      "Notifications",
-      "Identity",
-      "Web storefront",
-    ].map((name) => ({ name, accountId })),
+  // Stable per-account IDs make retries safe even after a partial batch write.
+  const sampleId = (key: string) =>
+    new Types.ObjectId(
+      createHash("sha256")
+        .update(accountId + ":" + key)
+        .digest("hex")
+        .slice(0, 24),
+    );
+  const services = [
+    "Checkout API",
+    "Payments",
+    "Search",
+    "Notifications",
+    "Identity",
+    "Web storefront",
+  ].map((name, i) => ({ _id: sampleId("service:" + i), name, accountId }));
+  await Service.bulkWrite(
+    services.map((service) => ({
+      updateOne: {
+        filter: { _id: service._id, accountId },
+        update: { $setOnInsert: service },
+        upsert: true,
+      },
+    })),
   );
   const samples: [string, Priority, string, number[], number, string[]][] = [
     [
@@ -76,8 +92,8 @@ export async function seedDemo(accountId: string) {
       ],
     ]),
   );
-  await Incident.insertMany(
-    samples.map(([title, severity, owner, ids, minutes, notes], i) => {
+  const incidents = samples.map(
+    ([title, severity, owner, ids, minutes, notes], i) => {
       const createdAt = new Date(Date.now() - minutes * 60000);
       const timeline = notes.map((note, n) => ({
         note,
@@ -85,6 +101,7 @@ export async function seedDemo(accountId: string) {
         status: stages[n],
       }));
       return {
+        _id: sampleId("incident:" + i),
         accountId,
         title,
         severity,
@@ -96,6 +113,15 @@ export async function seedDemo(accountId: string) {
         resolvedAt:
           notes.length === stages.length ? timeline.at(-1)!.at : undefined,
       };
-    }),
+    },
+  );
+  await Incident.bulkWrite(
+    incidents.map((incident) => ({
+      updateOne: {
+        filter: { _id: incident._id, accountId },
+        update: { $setOnInsert: incident },
+        upsert: true,
+      },
+    })),
   );
 }

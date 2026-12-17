@@ -17,6 +17,7 @@ const Account = mongoose.model(
     email: { type: String, required: true, unique: true },
     salt: { type: String, required: true },
     hash: { type: String, required: true },
+    samplesPending: Boolean,
   }),
 );
 const Session = mongoose.model(
@@ -63,8 +64,21 @@ async function revoke(req: Request) {
 async function signIn(
   req: Request,
   res: Response,
-  account: { _id: mongoose.Types.ObjectId; email: string },
+  account: {
+    _id: mongoose.Types.ObjectId;
+    email: string;
+    samplesPending?: boolean | null;
+  },
 ) {
+  // A failed setup can resume on the next authenticated login, including
+  // on standalone MongoDB, which cannot run multi-document transactions.
+  if (account.samplesPending) {
+    await seedDemo(String(account._id));
+    await Account.updateOne(
+      { _id: account._id },
+      { $unset: { samplesPending: 1 } },
+    );
+  }
   const token = randomBytes(32).toString("hex");
   await revoke(req);
   await Session.create({
@@ -91,9 +105,19 @@ auth.post("/register", limit, async (req, res) => {
     .parse(req.body);
   const salt = randomBytes(16).toString("hex");
   const hash = (await derive(password, salt)).toString("hex");
-  const account = await Account.create({ email, salt, hash });
-  if (samples) await seedDemo(account._id.toString());
-  await signIn(req, res, account);
+  const account = await Account.create({
+    email,
+    salt,
+    hash,
+    samplesPending: samples,
+  });
+  try {
+    await signIn(req, res, account);
+  } catch {
+    res
+      .status(503)
+      .json({ error: "Account created. Sign in again to finish setup." });
+  }
 });
 auth.post("/login", limit, async (req, res) => {
   const { email, password } = credentials.parse(req.body);
