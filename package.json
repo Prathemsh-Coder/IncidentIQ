@@ -12,7 +12,8 @@
     "test": "node --test src/server/app.test.ts src/server/auth.test.ts",
     "build": "tsc --noEmit && vite build",
     "start": "npm run api",
-    "test:browser": "npm run build && node --test src/server/browser.test.ts"
+    "test:browser": "npm run build && node --test src/server/browser.test.ts",
+    "check:atlas": "node --env-file-if-exists=.env src/server/check-atlas.ts"
   },
   "dependencies": {
     "cookie": "^2.0.2",

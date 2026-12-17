@@ -15,9 +15,15 @@ npm run dev
 
 Open http://127.0.0.1:5173. The first launch downloads the MongoDB server binary (about 882 MB on Windows in testing). Wait for the API to report readiness and refresh if necessary. No API key, Atlas account, MCP, Docker or separate MongoDB installation is required.
 
-- **Local default:** a real MongoDB process runs on loopback. WiredTiger persists data in the Git-ignored `.data/` directory. On first use, an empty local service catalog gets fictional demo data.
-- **Existing MongoDB or Atlas:** copy [.env.example](./.env.example) to `.env` and set `MONGODB_URI` to a dedicated database URI including the database name. External databases are not seeded. Create a service first. Keep credentials out of Git.
+- **Local default:** a real MongoDB process runs on loopback. WiredTiger persists data in the Git-ignored `.data/` directory.
+- **Existing MongoDB or Atlas:** set `MONGODB_URI` in a local `.env`. Follow the [Atlas setup and connection check](./docs/atlas.md). Restart the API after changing databases. Accounts and records are not copied between databases.
 - **Built preview:** stop development with Ctrl+C, run `npm run build`, then `npm start`. Open http://127.0.0.1:4100. Run only one app instance per local data directory. The default API port is 4100.
+
+## Create a workspace
+
+Choose **Create account**, enter an email and a unique password of 10–128 characters, and optionally select **Include fictional services and incidents**. Leave it unchecked for an empty workspace. The sign-in illustration is an example, not a live check. The dashboard uses records from the signed-in account, including the seven-day chart grouped by local calendar day.
+
+![Sign-in screen with an illustrative recovery timeline](./docs/sign-in.png)
 
 ## Demo: trigger and recover from an outage
 
@@ -39,14 +45,23 @@ The outage is simulated; the HTTP requests, timings and database writes are real
 
 ## Architecture
 
-React + Vite → Express 5 on Node.js → Mongoose → MongoDB. The client and server use TypeScript and share [domain rules](./src/domain.ts). Zod validates incoming requests. The [API](./src/server/app.ts) stores service references and embeds the history in each incident, so status and timeline can change in one conditional document update. A unique index enforces case-insensitive service names.
+React + Vite → Express 5 on Node.js → Mongoose → MongoDB. The client and server use TypeScript and share [domain rules](./src/domain.ts). Zod validates incoming requests. The [API](./src/server/app.ts) stores service references and embeds the history in each incident, so status and timeline can change in one conditional document update.
+
+[Authentication](./src/server/auth.ts) uses salted scrypt password hashes and a seven-day opaque session cookie (HttpOnly, SameSite=Lax, Secure in production). MongoDB stores a digest of the random session token. Logout deletes the session; requests check expiry even before MongoDB's TTL cleanup. Login and registration share a rate limit. Each account has its own service names, endpoint assignments, incidents and demo state. The server derives account identity from the session, never the submitted owner label.
+
+Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspaceIncidents`. Older, unowned local collections are preserved but not automatically assigned to a new user.
 
 | Endpoint | Behavior |
 | --- | --- |
+| POST /api/auth/register | Create an account with email, password and optional boolean samples |
+| POST /api/auth/login | Verify credentials and issue a session cookie |
+| GET /api/auth/me | Return the signed-in email or 401 |
+| POST /api/auth/logout | Revoke the session; send an empty JSON object |
+| GET /healthz | Database connection readiness, 200 or 503 |
 | GET /api/services | List services alphabetically |
 | POST /api/services | Add a named service with an optional approved endpoint |
 | GET /api/monitor | List approved targets and demo state |
-| GET /api/monitor/demo/health | Local test target (200 or 503) |
+| GET /api/monitor/demo/health | Internal demo target, requires a process-only key |
 | POST /api/monitor/demo | Set the demo state with a boolean `down` field and run one check |
 | GET /api/incidents | List newest reports first, including history |
 | POST /api/incidents | Report an incident with title, owner, severity, service IDs and a note |
@@ -56,7 +71,7 @@ Service health is derived from all open incidents, not stored separately. An ope
 
 ## Verification
 
-- `npm test`: Node test runner + Supertest with a disposable MongoDB database. Covers validation, duplicate service names, missing IDs, transition rules, overlapping incidents, probe history limits, outage deduplication and recovery.
+- `npm test`: Node test runner + Supertest with disposable MongoDB databases. Covers sessions, logout, account isolation, optional samples, validation, transition rules, overlapping incidents, probe history limits, outage deduplication and recovery.
 - `npm run build`: TypeScript checks and Vite production build.
 - `npx playwright install chromium` then `npm run test:browser`: builds the app and exercises reporting, resolution and search at a mobile viewport using an isolated server and database. Alternatively, in PowerShell set `$env:BROWSER_CHANNEL="msedge"` to use installed Microsoft Edge.
 
@@ -66,4 +81,4 @@ Codex assisted with initial scaffolding, API and interface implementation, tests
 
 ## Known limitations
 
-This is a local, single-workspace demo. There is no authentication or access control; do not expose the running server publicly or use sensitive data. Run one scheduler instance. Checks stop with the server, and the demo target resets to healthy on restart. Removing an approved target pauses its checks; restore its configuration to resume recovery. The client loads full histories and polls every 15 seconds when a monitor is configured and the tab is visible with no editor open. Large datasets would need pagination and server-side summaries.
+Each account has one private workspace. Owner is a text label, not a shared team or permission system. No email verification, password reset or outbound notifications. Run a single API instance: the scheduler and rate limits are process-local. No probes run while the process is asleep. The demo state persists until changed. Removing an approved target pauses monitoring; restore it to resume automatic recovery. The client loads complete histories and polls every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Larger deployments would need pagination, a shared job queue and retention policies.
