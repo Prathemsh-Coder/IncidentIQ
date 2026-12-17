@@ -77,7 +77,9 @@ Service health is derived from all open incidents, not stored separately. An ope
 
 ## AI-assisted development
 
-Codex assisted with initial scaffolding, API and interface implementation, tests and documentation. Code0 activities have not yet been completed. The [development worksheet](./docs/code0.md) lists candidate tasks, not evidence of completed work.
+Codex assisted with scaffolding, implementation, testing and documentation. The [Code0 activity log](./docs/code0.md) distinguishes the extension's suggestions from the checks performed against the repository.
+
+1. **Architecture and incident lifecycle.** Code0 traced a report from React to MongoDB and explained account isolation and automatic recovery. Checking the registered Mongoose models corrected an omission: the app uses two authentication collections as well as two workspace collections. Nine API tests and the browser workflow passed, including cross-account rejection and automated recovery. This was a read-only review; no application code changed.
 
 ## Known limitations
 
