@@ -18,6 +18,7 @@ import {
 import { serviceHealth, type Incident, type Service } from "../domain.ts";
 import { Editor, type EditorMode } from "./Editor.tsx";
 import { Account } from "./Account.tsx";
+import { Week } from "./Week.tsx";
 import { Monitors } from "./Monitors.tsx";
 import { dateTime, names, request } from "./api.ts";
 import "./style.css";
@@ -321,24 +322,27 @@ function App({ email, logout }: { email: string; logout: () => void }) {
                 </section>
               )}
             </div>
-            {overview && (
-              <section className="panel activity">
-                <div className="heading">
-                  <h2>Recent activity</h2>
-                </div>
-                {recent.map(({ event, i }, n) => (
-                  <button key={n} onClick={() => setMode(i)}>
-                    <span className={"dot " + event.status} />
-                    <span>
-                      <strong>{i.title}</strong> <span>· {event.note}</span>
-                    </span>
-                    <small>{dateTime(event.at)}</small>
-                  </button>
-                ))}
-                {!recent.length && (
-                  <p className="empty">Updates will appear here.</p>
-                )}
-              </section>
+            {overview && !!services.length && (
+              <div className="columns historyRow">
+                <section className="panel activity">
+                  <div className="heading">
+                    <h2>Recent activity</h2>
+                  </div>
+                  {recent.map(({ event, i }, n) => (
+                    <button key={n} onClick={() => setMode(i)}>
+                      <span className={"dot " + event.status} />
+                      <span>
+                        <strong>{i.title}</strong> <span>· {event.note}</span>
+                      </span>
+                      <small>{dateTime(event.at)}</small>
+                    </button>
+                  ))}
+                  {!recent.length && (
+                    <p className="empty">Updates will appear here.</p>
+                  )}
+                </section>
+                <Week incidents={incidents} />
+              </div>
             )}
           </>
         )}

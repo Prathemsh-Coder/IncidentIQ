@@ -1,6 +1,37 @@
 * {
   box-sizing: border-box;
 }
+.columns.historyRow {
+  margin-top: 20px;
+  align-items: stretch;
+}
+.historyRow .activity {
+  margin: 0;
+}
+.bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  align-items: end;
+  gap: 8px;
+  padding: 24px 18px;
+  height: 210px;
+}
+.bars > div {
+  text-align: center;
+  font-size: 13px;
+}
+.bars > div > div {
+  margin: 8px auto;
+  background: #b2c5fa;
+  max-width: 28px;
+  border-radius: 4px 4px 0 0;
+}
+.bars > div:last-child > div {
+  background: #3459d9;
+}
+.bars small {
+  font-size: 11px;
+}
 :root {
   font:
     14px/1.5 "Segoe UI",

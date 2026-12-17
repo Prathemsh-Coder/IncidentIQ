@@ -27,6 +27,12 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   await page.goto("http://127.0.0.1:" + address.port);
+  if (process.env.CAPTURE_DEMO === "1") {
+    await page.setViewportSize({ width: 1360, height: 820 });
+    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+    await page.screenshot({ path: "docs/sign-in.png", fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   const dialog = page.getByRole("dialog");
   const email = "reviewer@example.test";
   const password = "temporary-test-user";
@@ -96,4 +102,24 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await expect(
     dialog.getByText("Recovered after two successful checks."),
   ).toBeVisible();
+  await dialog.getByLabel("Close").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Email address").fill("demo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Include fictional services and incidents").check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".bars strong")).toHaveCount(7);
+  await expect(page.getByText("Billing")).toHaveCount(0);
+  if (process.env.CAPTURE_DEMO === "1") {
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.screenshot({ path: "docs/overview.png", fullPage: true });
+  }
+  for (const width of [360, 390, 700, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
 });
