@@ -6,6 +6,7 @@ import request from "supertest";
 import { app } from "./app.ts";
 import { Service, Incident } from "./models.ts";
 import { serviceHealth, stages } from "../domain.ts";
+import { approvedURLs } from "./monitor.ts";
 
 let db: MongoMemoryServer;
 let service: string;
@@ -19,7 +20,7 @@ const report = {
 before(async () => {
   db = await MongoMemoryServer.create();
   await mongoose.connect(db.getUri("test"));
-  await Service.init();
+  await Promise.all([Service.init(), Incident.init()]);
   service = (
     await api.post("/api/services").send({ name: "Checkout" }).expect(201)
   ).body._id;
@@ -91,4 +92,78 @@ test("status, notes and resolution persist; other open incidents still affect he
   const incidents = (await api.get("/api/incidents").expect(200)).body;
   assert.equal(serviceHealth(service, incidents), "Degraded");
   assert.equal(serviceHealth(service, []), "Operational");
+});
+
+test("endpoint setup rejects unapproved URLs and malformed operator settings", async () => {
+  for (const url of [
+    "http://localhost",
+    "https://127.0.0.1/",
+    "https://user:pass@example.com/",
+    "https://example.com/?secret=key",
+  ]) {
+    assert.throws(() => approvedURLs(url));
+  }
+  assert.deepEqual(approvedURLs("https://example.com/health"), [
+    "https://example.com/health",
+  ]);
+  await api
+    .post("/api/services")
+    .send({ name: "Other", endpoint: "http://localhost:1234" })
+    .expect(400);
+  await api.post("/api/monitor/demo").send({ down: true }).expect(404);
+});
+
+test("real HTTP checks debounce outages, recover independently and bound history", async () => {
+  const monitored = (
+    await api
+      .post("/api/services")
+      .send({ name: "Billing", endpoint: "demo" })
+      .expect(201)
+  ).body;
+  await api
+    .post("/api/services")
+    .send({ name: "Duplicate", endpoint: "demo" })
+    .expect(409);
+  const manual = (
+    await api
+      .post("/api/incidents")
+      .send({ ...report, services: [monitored._id] })
+      .expect(201)
+  ).body;
+  async function check(down: boolean) {
+    const response = await api
+      .post("/api/monitor/demo")
+      .send({ down })
+      .expect(200);
+    assert.equal(response.body.code, down ? 503 : 200);
+    assert.equal(response.body.ok, !down);
+  }
+  const monitorQuery = { activeMonitor: monitored._id };
+  for (const down of [true, true, false, true, true]) await check(down);
+  assert.equal(await Incident.countDocuments(monitorQuery), 0);
+  await check(true);
+  const first = await Incident.findOne(monitorQuery).orFail();
+  assert.equal(first.severity, "P0");
+  await check(true);
+  await check(false);
+  assert.equal(await Incident.countDocuments(monitorQuery), 1);
+  await check(false);
+  const recovered = await Incident.findById(first._id).orFail();
+  assert.equal(recovered.status, "Resolved");
+  assert.equal(recovered.timeline.length, 2);
+  assert.equal(
+    (await Incident.findById(manual._id).orFail()).status,
+    "Reported",
+  );
+  for (let i = 0; i < 3; i++) await check(true);
+  assert.notEqual(
+    String((await Incident.findOne(monitorQuery).orFail())._id),
+    String(first._id),
+  );
+  for (let i = 0; i < 51; i++) await check(false);
+  assert.equal(
+    (await Service.findById(monitored._id).orFail()).checks?.length,
+    60,
+  );
+  assert.equal(await Incident.countDocuments({ services: monitored._id }), 3);
 });

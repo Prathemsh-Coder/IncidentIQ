@@ -8,11 +8,18 @@ export const stages = [
 export const priorities = ["P0", "P1", "P2", "P3"] as const;
 export type Stage = (typeof stages)[number];
 export type Priority = (typeof priorities)[number];
-export type Service = { _id: string; name: string };
+export type Check = { at: string; code: number; ms: number; ok: boolean };
+export type Service = {
+  _id: string;
+  name: string;
+  endpoint?: string;
+  checks?: Check[];
+};
 export type Incident = {
   _id: string;
   title: string;
   owner: string;
+  activeMonitor?: string;
   severity: Priority;
   services: string[];
   status: Stage;

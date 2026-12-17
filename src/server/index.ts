@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { app } from "./app.ts";
-import { Service } from "./models.ts";
+import { Service, Incident } from "./models.ts";
+import { startMonitoring } from "./monitor.ts";
 import { seedDemo } from "./seed.ts";
 
 let local: MongoMemoryServer | undefined;
@@ -18,7 +19,7 @@ if (!uri) {
 }
 try {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
-  await Service.init();
+  await Promise.all([Service.init(), Incident.init()]);
   if (local) await seedDemo();
 } catch {
   console.error(
@@ -29,10 +30,13 @@ try {
   process.exit(1);
 }
 const port = Number(process.env.PORT || 4100);
-const server = app.listen(port, "127.0.0.1", () =>
-  console.log("IncidentIQ ready at http://127.0.0.1:" + port),
-);
+let monitoring: NodeJS.Timeout | undefined;
+const server = app.listen(port, "127.0.0.1", () => {
+  console.log("IncidentIQ ready at http://127.0.0.1:" + port);
+  monitoring = startMonitoring(port);
+});
 async function shutdown() {
+  clearInterval(monitoring);
   server.close();
   await mongoose.disconnect();
   await local?.stop({ doCleanup: false });
