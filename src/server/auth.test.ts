@@ -58,6 +58,28 @@ test("protected routes require a session; invalid credentials fail; logout revok
     );
   await client.get("/api/services").expect(401);
 });
+test("logout revokes only the calling session, including replays of its old cookie", async () => {
+  const first = request.agent(app);
+  const second = request.agent(app);
+  const email = "sessions@example.test";
+  const registered = await first
+    .post("/api/auth/register")
+    .send({ email, password })
+    .expect(200);
+  const cookie = registered.headers["set-cookie"]![0]!.split(";")[0]!;
+  await second.post("/api/auth/login").send({ email, password }).expect(200);
+  const sessions = mongoose.connection.collection("sessions");
+  const active = () =>
+    sessions.countDocuments({ email, expires: { $gt: new Date() } });
+  assert.equal(await active(), 2);
+  await first.post("/api/auth/logout").send({}).expect(200);
+  assert.equal(await active(), 1);
+  await first.get("/api/incidents").expect(401);
+  await request(app).get("/api/incidents").set("Cookie", cookie).expect(401);
+  await second.get("/api/incidents").expect(200, []);
+  await second.get("/api/auth/me").expect(200, { email });
+});
+
 test("two users can use the same service name and demo without seeing or updating each other’s data", async () => {
   const a = request.agent(app),
     b = request.agent(app);
@@ -88,7 +110,11 @@ test("two users can use the same service name and demo without seeing or updatin
   await b.post("/api/incidents").send(report).expect(422);
   await b
     .post("/api/incidents/" + incident._id + "/updates")
-    .send({ note: "Testing", status: "Investigating" })
+    .send({
+      note: "Testing",
+      expectedStatus: "Reported",
+      status: "Investigating",
+    })
     .expect(404);
   await b
     .post("/api/services")

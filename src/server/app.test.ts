@@ -60,7 +60,11 @@ test("invalid reports and missing references do not write documents", async () =
   assert.equal(await Incident.countDocuments(), 0);
 });
 test("distinguishes malformed IDs and missing incidents", async () => {
-  const body = { status: "Investigating", note: "Looking into this" };
+  const body = {
+    expectedStatus: "Reported",
+    status: "Investigating",
+    note: "Looking into this",
+  };
   await api.post("/api/incidents/invalid/updates").send(body).expect(400);
   await api
     .post("/api/incidents/" + service + "/updates")
@@ -78,17 +82,31 @@ test("status, notes and resolution persist; other open incidents still affect he
     .expect(201);
   assert.equal(serviceHealth(service, [open.body, critical.body]), "Outage");
   const path = "/api/incidents/" + critical.body._id + "/updates";
-  await api.post(path).send({ status: "Resolved", note: "Skip" }).expect(409);
   await api
     .post(path)
-    .send({ status: "Reported", note: "Checking alerts" })
+    .send({ expectedStatus: "Reported", status: "Resolved", note: "Skip" })
+    .expect(409);
+  await api
+    .post(path)
+    .send({
+      expectedStatus: "Reported",
+      status: "Reported",
+      note: "Checking alerts",
+    })
     .expect(200);
-  for (const status of stages.slice(1))
+  for (const [index, status] of stages.slice(1).entries())
     await api
       .post(path)
-      .send({ status, note: "Update: " + status })
+      .send({
+        expectedStatus: stages[index],
+        status,
+        note: "Update: " + status,
+      })
       .expect(200);
-  await api.post(path).send({ status: "Resolved", note: "Again" }).expect(409);
+  await api
+    .post(path)
+    .send({ expectedStatus: "Resolved", status: "Resolved", note: "Again" })
+    .expect(409);
   const saved = await Incident.findById(critical.body._id).orFail();
   assert.equal(saved.timeline.length, 6);
   assert.equal(
@@ -98,6 +116,59 @@ test("status, notes and resolution persist; other open incidents still affect he
   const incidents = (await api.get("/api/incidents").expect(200)).body;
   assert.equal(serviceHealth(service, incidents), "Degraded");
   assert.equal(serviceHealth(service, []), "Operational");
+});
+
+test("competing transitions have one winner; stale retries are not notes", async () => {
+  const other = request.agent(app);
+  await other.post("/api/auth/login").send(credentials).expect(200);
+  for (const clients of [
+    [api, other],
+    [other, api],
+  ]) {
+    const { body } = await api
+      .post("/api/incidents")
+      .send({ ...report, services: [service] })
+      .expect(201);
+    const path = "/api/incidents/" + body._id + "/updates";
+    const change = { expectedStatus: "Reported", status: "Investigating" };
+    const results = await Promise.all(
+      clients.map((client, index) =>
+        client.post(path).send({ ...change, note: "Update " + index }),
+      ),
+    );
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    // Deterministic case: the next request starts after the first has committed.
+    await other
+      .post(path)
+      .send({ ...change, note: "Late retry" })
+      .expect(409);
+    await other
+      .post(path)
+      .send({ status: "Investigating", note: "No original status" })
+      .expect(400);
+    const saved = await Incident.findById(body._id).orFail();
+    assert.equal(saved.status, "Investigating");
+    assert.deepEqual(
+      saved.timeline.map((e) => e.status),
+      ["Reported", "Investigating"],
+    );
+    assert.equal(
+      saved.timeline[1]?.note,
+      "Update " + results.findIndex((r) => r.status === 200),
+    );
+    await other
+      .post(path)
+      .send({
+        expectedStatus: "Investigating",
+        status: "Investigating",
+        note: "Intentional note",
+      })
+      .expect(200);
+    assert.equal(
+      (await Incident.findById(body._id).orFail()).timeline.length,
+      3,
+    );
+  }
 });
 
 test("endpoint setup rejects unapproved URLs and malformed operator settings", async () => {
@@ -207,22 +278,80 @@ test("note limit preserves earlier entries and still allows resolution", async (
   );
   await api
     .post(path + "/updates")
-    .send({ note, status: "Reported" })
+    .send({ note, expectedStatus: "Reported", status: "Reported" })
     .expect(200);
   await api
     .post(path + "/updates")
-    .send({ note, status: "Reported" })
+    .send({ note, expectedStatus: "Reported", status: "Reported" })
     .expect(409);
-  for (const status of stages.slice(1))
+  for (const [index, status] of stages.slice(1).entries())
     await api
       .post(path + "/updates")
-      .send({ note, status })
+      .send({ note, expectedStatus: stages[index], status })
       .expect(200);
   const detail = (await api.get(path).expect(200)).body;
   assert.equal(detail.timeline.length, 504);
   assert.equal(detail.timeline[0].note, report.note);
   assert.equal(detail.status, "Resolved");
   assert.equal((await api.get("/api/activity").expect(200)).body.length, 5);
+});
+
+test("automatic recovery preserves the first report and all 500 existing events", async () => {
+  const client = request.agent(app);
+  await client
+    .post("/api/auth/register")
+    .send({ ...credentials, email: "full-monitor@example.test" })
+    .expect(200);
+  const { body: monitored } = await client
+    .post("/api/services")
+    .send({ name: "Timeline monitor", endpoint: "demo" })
+    .expect(201);
+  const check = (down: boolean) =>
+    client.post("/api/monitor/demo").send({ down }).expect(200);
+  for (let n = 0; n < 3; n++) await check(true);
+  const incident = await Incident.findOne({
+    activeMonitor: monitored._id,
+  }).orFail();
+  const notes = Array.from({ length: 499 }, (_, i) => ({
+    status: "Reported",
+    note: "Existing " + i,
+    at: new Date(),
+  }));
+  await Incident.updateOne(
+    { _id: incident._id },
+    { $push: { timeline: { $each: notes } } },
+  );
+  await client
+    .post("/api/incidents/" + incident._id + "/updates")
+    .send({
+      expectedStatus: "Reported",
+      status: "Reported",
+      note: "Extra note",
+    })
+    .expect(409);
+  await check(false);
+  assert.equal(
+    (await Incident.findById(incident._id).orFail()).status,
+    "Reported",
+  );
+  await check(false);
+  await check(false);
+  const recovered = await Incident.findById(incident._id).orFail();
+  assert.equal(recovered.status, "Resolved");
+  assert.equal(recovered.activeMonitor, undefined);
+  assert.equal(recovered.timeline.length, 501);
+  assert.deepEqual(
+    recovered.timeline.map((e) => e.note),
+    [
+      incident.timeline[0]!.note,
+      ...notes.map((n) => n.note),
+      "Recovered after two successful checks.",
+    ],
+  );
+  const last = recovered.timeline.at(-1)!;
+  assert.equal(last.status, "Resolved");
+  assert.ok(recovered.resolvedAt);
+  assert.equal(recovered.resolvedAt.getTime(), last.at.getTime());
 });
 
 test("cursor pages return all 10,000 summaries exactly once even with identical timestamps", async () => {

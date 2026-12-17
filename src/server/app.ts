@@ -24,7 +24,11 @@ const report = z.strictObject({
     .refine((ids) => new Set(ids).size === ids.length, "Duplicate service"),
   note,
 });
-const update = z.strictObject({ status: z.enum(stages), note });
+const update = z.strictObject({
+  expectedStatus: z.enum(stages),
+  status: z.enum(stages),
+  note,
+});
 
 export const app = express();
 app.disable("x-powered-by");
@@ -144,7 +148,7 @@ app.post("/api/incidents", async (req, res) => {
 });
 app.post("/api/incidents/:id/updates", async (req, res) => {
   const _id = id.parse(req.params.id);
-  const { status, note } = update.parse(req.body);
+  const { expectedStatus, status, note } = update.parse(req.body);
   const current = await Incident.findOne({
     _id,
     accountId: res.locals.accountId,
@@ -152,6 +156,15 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
     .select("status activeMonitor")
     .lean();
   if (!current) return res.status(404).json({ error: "Incident not found." });
+  // A second editor might submit an already completed transition. Without
+  // its original status, that request would look like a same-status note.
+  if (current.status !== expectedStatus)
+    return res
+      .status(409)
+      .json({
+        error:
+          "This incident changed. Reopen it to review the latest status before saving.",
+      });
   if (
     current.status === "Resolved" ||
     (current.activeMonitor && status === "Resolved") ||
@@ -167,7 +180,7 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
     {
       _id,
       accountId: res.locals.accountId,
-      status: current.status,
+      status: expectedStatus,
       // Reserve space for every remaining transition, including recovery.
       ...(status === current.status
         ? { "timeline.499": { $exists: false } }
@@ -180,14 +193,12 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
     { returnDocument: "after", runValidators: true },
   );
   if (!saved)
-    return res
-      .status(409)
-      .json({
-        error:
-          status === current.status
-            ? "Status changed or the 500-event note limit was reached. Refresh or advance the status."
-            : "Status changed. Refresh and retry.",
-      });
+    return res.status(409).json({
+      error:
+        status === current.status
+          ? "Status changed or the 500-event note limit was reached. Refresh or advance the status."
+          : "Status changed. Refresh and retry.",
+    });
   res.json(saved);
 });
 app.use("/api", (_req, res) =>

@@ -24,7 +24,10 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
     process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {},
   );
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto("http://127.0.0.1:" + address.port);
   if (process.env.CAPTURE_DEMO === "1") {
@@ -51,6 +54,16 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await dialog.getByRole("button", { name: "Report incident" }).click();
   await expect(page.getByText("Degraded")).toBeVisible();
   const row = page.locator(".incident").filter({ hasText: "Order timeout" });
+  const otherTab = await context.newPage();
+  otherTab.setDefaultTimeout(5000);
+  await otherTab.goto(page.url());
+  await otherTab
+    .locator(".incident")
+    .filter({ hasText: "Order timeout" })
+    .click();
+  const stale = otherTab.getByRole("dialog");
+  await stale.getByLabel("Status").selectOption("Investigating");
+  await stale.getByLabel("Update", { exact: true }).fill("Stale submission");
   for (const status of stages.slice(1)) {
     await row.click();
     await dialog.getByLabel("Status").selectOption(status);
@@ -59,6 +72,16 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
       .fill("Moving to " + status);
     await dialog.getByRole("button", { name: "Save update" }).click();
     if (status !== "Resolved") await expect(row).toContainText(status);
+    if (status === "Investigating") {
+      await stale.getByRole("button", { name: "Save update" }).click();
+      await expect(stale.getByRole("alert")).toContainText(
+        "This incident changed",
+      );
+      await expect(stale.getByLabel("Update", { exact: true })).toHaveValue(
+        "Stale submission",
+      );
+      await otherTab.close();
+    }
   }
   await expect(page.getByText("Operational")).toBeVisible();
   await page.reload();

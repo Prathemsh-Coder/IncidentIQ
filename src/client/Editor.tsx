@@ -41,7 +41,10 @@ export function Editor({
         if (!data.endpoint) delete data.endpoint;
         await request("services", data);
       } else if (incident)
-        await request("incidents/" + incident._id + "/updates", data);
+        await request("incidents/" + incident._id + "/updates", {
+          ...data,
+          expectedStatus: incident.status,
+        });
       else {
         const ids = fields.getAll("services");
         if (!ids.length)
