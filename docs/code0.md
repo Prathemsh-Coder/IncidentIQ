@@ -14,13 +14,26 @@
 
 **Outcome.** Corrected the architecture summary and confirmed the main workflow without changing runtime behavior.
 
+## 2. Backend reliability review
+
+**Task.** Ask Code0 to rank five concrete backend risks, describe failure scenarios and suggest independent checks without editing the project. The findings were reviewed against [53ae7e8](https://github.com/Prathemsh-Coder/IncidentIQ/tree/53ae7e8). Code0 supplied the review, not the implementation. Codex assisted with the changes and verification.
+
+| Finding | Decision and verification |
+| --- | --- |
+| Multiple schedulers | The in-memory guard is process-local. Keep one scheduler and allow other processes to disable it. Overlapping cycles on the same process are skipped. No distributed lease or multi-replica guarantee is claimed. |
+| Unbounded timeline | Reject extra same-status notes once the timeline has 500 entries rather than silently deleting old notes. A test filled the timeline with 1,000-character notes, checked the 409 response, completed all four transitions and verified the first entry was intact. |
+| Interrupted registration | Choose retryable setup over transactions so standalone MongoDB remains supported. Failures before the service batch, incident batch and session creation each produced a 503 and no authenticated session. Signing in resumed setup, yielding exactly six sample services and ten incidents per account. This is recovery, not rollback. |
+| Disconnect during shutdown | Reject new work with 503 and wait for the scheduler and HTTP requests before disconnecting. A test held a real HTTP probe and a delayed write open, invoked the drain function and confirmed both results were saved. The process has a 20-second deadline; the test exercised the drain function, not an OS signal. |
+| Large responses | Cap pages at 100 using an indexed account ID and record ID, with separate timeline detail and optional check history. A fixture with 10,000 equal timestamps returned every ID exactly once across 100 pages. This bounds each response, not total client memory. |
+
+**Outcome.** [Registration changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/8a7c00d) and [API, client and test changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/6c799e6). All 15 API/integration tests passed with disposable MongoDB databases, as did the TypeScript/Vite build and Edge browser workflow. See the [registration tests](../src/server/auth.test.ts) and [API tests](../src/server/app.test.ts).
+
 ## How to start in VS Code
 
 Open the IncidentIQ root folder. Use Ctrl+Shift+P → **CodeZero: Sign In**, then **Code Zero: Add a Repository to Your Team's Graph**. Choose just this repository. Check **Code Zero: Show Indexing Status** and open **CodeZero: Chat**. If needed, choose an authenticated provider or **CodeZero: Connect OpenRouter**. After a large change, use **Code Zero: Re-index a Repository**. Run the prompts separately, not in a different AI chat.
 
 ## Follow-up ideas (not completed activities)
 
-1. **Backend review.** Review the Express routes, Mongoose indexes and session handling. Rank three concrete reliability or data consistency issues, cite the code and suggest one reproducible check per finding. Do not edit files.
 2. **Check the monitor.** Trace failed, failed, passed, failed, failed, failed, failed, passed, passed in the monitor. Predict which checks create and resolve an incident. Explain what happens to a manual P2 on the same service. Find the closest test and identify a gap. Do not edit files.
 3. **Design a regression test.** Inspect the incident update route. Distinguish an intentional same-status note from a stale update. Propose one small Supertest test for a missing edge case using the existing fixtures. Show a proposed diff only.
 4. **Review the UI.** Trace an expired session from an API 401 through React. Identify a confusing state or accessibility problem in the sign-in or incident form. Propose one small change and an exact browser check. Do not edit files.

@@ -58,16 +58,22 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 | GET /api/auth/me | Return the signed-in email or 401 |
 | POST /api/auth/logout | Revoke the session; send an empty JSON object |
 | GET /healthz | Database connection readiness, 200 or 503 |
-| GET /api/services | List services alphabetically |
+| GET /api/services | Service summaries; add `?checks=1` to include the last 60 checks per monitored service |
 | POST /api/services | Add a named service with an optional approved endpoint |
 | GET /api/monitor | List approved targets and demo state |
 | GET /api/monitor/demo/health | Internal demo target, requires a process-only key |
 | POST /api/monitor/demo | Set the demo state with a boolean `down` field and run one check |
-| GET /api/incidents | List newest reports first, including history |
+| GET /api/incidents | Incident summaries without timelines |
+| GET /api/incidents/:id | One account-owned incident with full timeline |
+| GET /api/activity | Five recent timeline events for the signed-in account |
 | POST /api/incidents | Report an incident with title, owner, severity, service IDs and a note |
 | POST /api/incidents/:id/updates | Append a note with the current or next status; resolved incidents are read-only |
 
+List responses contain at most 100 items in descending ID order. Pass the `X-Next-Cursor` response header as the next request's `after` query parameter until that header is absent. The UI sorts service summaries alphabetically and reports by creation date. It fetches full timelines only when opened. Once a timeline reaches 500 events, additional same-status notes return 409, but status changes and automatic recovery remain available. Existing events are never silently discarded.
+
 Service health is derived from all open incidents, not stored separately. An open P0 takes precedence over lower severities. Average resolution is the mean time from report to resolution across closed incidents, rounded to minutes. Unknown references, malformed requests and invalid transitions return JSON errors.
+
+If registration reports that the account was created but setup failed, sign in with the same credentials. Pending sample writes resume using stable IDs instead of inserting duplicates.
 
 ## Verification
 
@@ -80,7 +86,10 @@ Service health is derived from all open incidents, not stored separately. An ope
 Codex assisted with scaffolding, implementation, testing and documentation. The [Code0 activity log](./docs/code0.md) distinguishes the extension's suggestions from the checks performed against the repository.
 
 1. **Architecture and incident lifecycle.** Code0 traced a report from React to MongoDB and explained account isolation and automatic recovery. Checking the registered Mongoose models corrected an omission: the app uses two authentication collections as well as two workspace collections. Nine API tests and the browser workflow passed, including cross-account rejection and automated recovery. This was a read-only review; no application code changed.
+2. **Backend reliability review.** Code0 identified five risks in registration, monitoring, shutdown, timeline growth and list responses. The implementation now resumes interrupted setup, drains work before disconnecting, limits note growth and pages summaries. Tests injected three registration failures, delayed a probe and an HTTP write, and fetched 10,000 records without duplicates or omissions. The scheduler still requires a single designated instance.
 
 ## Known limitations
 
-Each account has one private workspace. Owner is a text label, not a shared team or permission system. No email verification, password reset or outbound notifications. Run a single API instance: the scheduler and rate limits are process-local. No probes run while the process is asleep. The demo state persists until changed. Removing an approved target pauses monitoring; restore it to resume automatic recovery. The client loads complete histories and polls every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Larger deployments would need pagination, a shared job queue and retention policies.
+Each account has one private workspace. Owner is a text label, not a permission system. No email verification, password reset or outbound notifications. Use one API instance for the demo. Set `MONITOR_ENABLED=false` to disable scheduling on other processes; this is not a distributed lock. Rate limits and in-flight checks are process-local. No probes run while the process sleeps. Demo state persists until changed. Removing a target pauses its checks and automatic recovery.
+
+The client still reads all summary pages for dashboard totals and search. It refreshes every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Larger deployments would benefit from incremental updates, server-side search and durable job scheduling.
