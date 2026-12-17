@@ -1,4 +1,4 @@
-export async function request<T>(path: string, body?: unknown): Promise<T> {
+async function query<T>(path: string, body?: unknown) {
   const response = await fetch(
     "/api/" + path,
     body === undefined
@@ -17,7 +17,23 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
     );
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Request failed.");
-  return data;
+  return { data: data as T, next: response.headers.get("X-Next-Cursor") };
+}
+export async function request<T>(path: string, body?: unknown): Promise<T> {
+  return (await query<T>(path, body)).data;
+}
+export async function summaries<T>(path: string) {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const suffix: string = cursor
+      ? (path.includes("?") ? "&" : "?") + "after=" + encodeURIComponent(cursor)
+      : "";
+    const page = await query<T[]>(path + suffix);
+    items.push(...page.data);
+    cursor = page.next;
+  } while (cursor);
+  return items;
 }
 export const dateTime = (at: string) =>
   new Date(at).toLocaleString("en-GB", {

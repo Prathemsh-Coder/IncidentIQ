@@ -27,6 +27,10 @@ export type Incident = {
   resolvedAt?: string;
   timeline: { at: string; status: Stage; note: string }[];
 };
+export type IncidentSummary = Omit<Incident, "timeline">;
+export type ActivityItem = Pick<Incident, "_id" | "title"> & {
+  event: Incident["timeline"][number];
+};
 
 export function nextStage(status: Stage): Stage | undefined {
   return stages[stages.indexOf(status) + 1];

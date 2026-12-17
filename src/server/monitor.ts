@@ -175,19 +175,34 @@ export async function checkEndpoint(id: string, port: number, down?: boolean) {
 }
 
 export function startMonitoring(port: number) {
+  let stopping = false;
+  let active: Promise<void> | undefined;
   const tick = async () => {
     const enabled = Service.find({ endpoint: { $in: targets } })
       .select("_id")
       .cursor();
-    for await (const service of enabled)
+    for await (const service of enabled) {
+      if (stopping) break;
       await checkEndpoint(String(service._id), port);
+    }
   };
-  const run = () =>
-    void tick().catch(() =>
-      console.error("Monitoring cycle failed; retrying next minute."),
-    );
+  const run = () => {
+    if (stopping || active) return;
+    active = tick()
+      .catch(() =>
+        console.error("Monitoring cycle failed; retrying next minute."),
+      )
+      .finally(() => {
+        active = undefined;
+      });
+  };
   run();
-  return setInterval(run, 60000);
+  const timer = setInterval(run, 60000);
+  return async () => {
+    stopping = true;
+    clearInterval(timer);
+    await active;
+  };
 }
 
 export const monitor = Router();

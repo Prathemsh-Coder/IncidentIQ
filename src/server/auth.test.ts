@@ -82,6 +82,8 @@ test("two users can use the same service name and demo without seeing or updatin
     .body;
   await b.get("/api/services").expect(200, []);
   await b.get("/api/incidents").expect(200, []);
+  await b.get("/api/incidents/" + incident._id).expect(404);
+  await b.get("/api/activity").expect(200, []);
   await b.post("/api/services").send(service).expect(201);
   await b.post("/api/incidents").send(report).expect(422);
   await b
@@ -113,3 +115,38 @@ test("samples are opt-in and scoped to the new account", async () => {
   assert.equal((await client.get("/api/services")).body.length, 6);
   assert.equal((await client.get("/api/incidents")).body.length, 10);
 });
+
+for (const step of ["services", "incidents", "session"]) {
+  test(
+    "login resumes interrupted registration at " +
+      step +
+      " without duplicating samples",
+    async (t) => {
+      const client = request.agent(app);
+      const email = step + "@example.test";
+      const fail = async () => {
+        throw new Error("Simulated setup failure");
+      };
+      const mock =
+        step === "session"
+          ? t.mock.method(mongoose.model("Session"), "create", fail)
+          : t.mock.method(
+              step === "services" ? Service : Incident,
+              "bulkWrite",
+              fail,
+            );
+      await client
+        .post("/api/auth/register")
+        .send({ email, password, samples: true })
+        .expect(503);
+      await client.get("/api/auth/me").expect(401);
+      mock.mock.restore();
+      await client
+        .post("/api/auth/login")
+        .send({ email, password })
+        .expect(200);
+      assert.equal((await client.get("/api/services")).body.length, 6);
+      assert.equal((await client.get("/api/incidents")).body.length, 10);
+    },
+  );
+}

@@ -6,6 +6,7 @@ import helmet from "helmet";
 import mongoose from "mongoose";
 import { auth, requireSession } from "./auth.ts";
 import { monitor, targets, demoHealth } from "./monitor.ts";
+import { createDrain } from "./drain.ts";
 
 const id = z
   .string()
@@ -34,10 +35,12 @@ app.use(
       process.env.NODE_ENV === "production" ? undefined : false,
   }),
 );
+app.get("/api/monitor/demo/health", demoHealth);
+export const drain = createDrain();
+app.use(drain.middleware);
 app.get("/healthz", (_req, res) =>
   res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503),
 );
-app.get("/api/monitor/demo/health", demoHealth);
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method === "POST" && !req.is("application/json"))
@@ -49,12 +52,27 @@ app.use("/api/auth", auth);
 app.use("/api", requireSession);
 app.get("/api/auth/me", (_req, res) => res.json({ email: res.locals.email }));
 app.use("/api/monitor", monitor);
-app.get("/api/services", async (_req, res) => {
-  res.json(
-    await Service.find({ accountId: res.locals.accountId })
-      .sort({ name: 1 })
-      .lean(),
-  );
+const pageSize = 100;
+function pageFilter(accountId: string, after: unknown) {
+  return {
+    accountId,
+    ...(after === undefined ? {} : { _id: { $lt: id.parse(after) } }),
+  };
+}
+function sendPage(res: express.Response, rows: { _id: unknown }[]) {
+  if (rows.length > pageSize)
+    res.set("X-Next-Cursor", String(rows[pageSize - 1]!._id));
+  res.json(rows.slice(0, pageSize));
+}
+app.get("/api/services", async (req, res) => {
+  const rows = await Service.find(
+    pageFilter(res.locals.accountId, req.query.after),
+  )
+    .sort({ _id: -1 })
+    .limit(pageSize + 1)
+    .select(req.query.checks === "1" ? "name endpoint checks" : "name endpoint")
+    .lean();
+  sendPage(res, rows);
 });
 app.post("/api/services", async (req, res) => {
   const data = z
@@ -67,12 +85,42 @@ app.post("/api/services", async (req, res) => {
     .status(201)
     .json(await Service.create({ ...data, accountId: res.locals.accountId }));
 });
-app.get("/api/incidents", async (_req, res) => {
+app.get("/api/incidents", async (req, res) => {
+  const rows = await Incident.find(
+    pageFilter(res.locals.accountId, req.query.after),
+  )
+    .sort({ _id: -1 })
+    .limit(pageSize + 1)
+    .select("-timeline -accountId")
+    .lean();
+  sendPage(res, rows);
+});
+app.get("/api/activity", async (_req, res) => {
+  // No incident can contribute more than five events to the global top five.
   res.json(
-    await Incident.find({ accountId: res.locals.accountId })
-      .sort({ createdAt: -1 })
-      .lean(),
+    await Incident.aggregate([
+      {
+        $match: {
+          accountId: new mongoose.Types.ObjectId(res.locals.accountId),
+        },
+      },
+      { $project: { title: 1, event: { $slice: ["$timeline", -5] } } },
+      { $unwind: { path: "$event", includeArrayIndex: "sequence" } },
+      { $sort: { "event.at": -1, _id: -1, sequence: -1 } },
+      { $limit: 5 },
+      { $unset: "sequence" },
+    ]),
   );
+});
+app.get("/api/incidents/:id", async (req, res) => {
+  const incident = await Incident.findOne({
+    _id: id.parse(req.params.id),
+    accountId: res.locals.accountId,
+  })
+    .select("-accountId")
+    .lean();
+  if (!incident) return res.status(404).json({ error: "Incident not found." });
+  res.json(incident);
 });
 app.post("/api/incidents", async (req, res) => {
   const { note, ...fields } = report.parse(req.body);
@@ -116,7 +164,15 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
   const at = new Date();
   // Compare and update atomically so concurrent transitions cannot overwrite each other.
   const saved = await Incident.findOneAndUpdate(
-    { _id, accountId: res.locals.accountId, status: current.status },
+    {
+      _id,
+      accountId: res.locals.accountId,
+      status: current.status,
+      // Reserve space for every remaining transition, including recovery.
+      ...(status === current.status
+        ? { "timeline.499": { $exists: false } }
+        : {}),
+    },
     {
       $set: status === "Resolved" ? { status, resolvedAt: at } : { status },
       $push: { timeline: { note, at, status } },
@@ -126,7 +182,12 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
   if (!saved)
     return res
       .status(409)
-      .json({ error: "Status changed. Refresh and retry." });
+      .json({
+        error:
+          status === current.status
+            ? "Status changed or the 500-event note limit was reached. Refresh or advance the status."
+            : "Status changed. Refresh and retry.",
+      });
   res.json(saved);
 });
 app.use("/api", (_req, res) =>

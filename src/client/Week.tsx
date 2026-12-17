@@ -1,6 +1,6 @@
-import type { Incident } from "../domain.ts";
+import type { IncidentSummary } from "../domain.ts";
 
-export function Week({ incidents }: { incidents: Incident[] }) {
+export function Week({ incidents }: { incidents: IncidentSummary[] }) {
   const today = new Date();
   const days = Array.from({ length: 7 }, (_, n) => {
     const date = new Date(

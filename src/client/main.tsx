@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -15,12 +15,18 @@ import {
   TriangleAlert,
   RadioTower,
 } from "lucide-react";
-import { serviceHealth, type Incident, type Service } from "../domain.ts";
+import {
+  serviceHealth,
+  type Incident,
+  type Service,
+  type IncidentSummary,
+  type ActivityItem,
+} from "../domain.ts";
 import { Editor, type EditorMode } from "./Editor.tsx";
 import { Account } from "./Account.tsx";
 import { Week } from "./Week.tsx";
 import { Monitors } from "./Monitors.tsx";
-import { dateTime, names, request } from "./api.ts";
+import { dateTime, names, request, summaries } from "./api.ts";
 import "./style.css";
 
 const pages = ["Overview", "Incidents", "Services"] as const;
@@ -29,7 +35,9 @@ const icons = [LayoutDashboard, TriangleAlert, Layers];
 function App({ email, logout }: { email: string; logout: () => void }) {
   const [page, setPage] = useState<Page>("Overview");
   const [services, setServices] = useState<Service[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
+  const [recent, setRecent] = useState<ActivityItem[]>([]);
+  const fetchNumber = useRef(0);
   const [mode, setMode] = useState<EditorMode | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -41,16 +49,24 @@ function App({ email, logout }: { email: string; logout: () => void }) {
     demoDown: boolean;
   }>({ targets: [], demoDown: false });
   async function refresh() {
+    const current = ++fetchNumber.current;
     setBusy(true);
     try {
-      const [s, i, config] = await Promise.all([
-        request<Service[]>("services"),
-        request<Incident[]>("incidents"),
+      const [s, i, config, activity] = await Promise.all([
+        summaries<Service>(
+          page === "Services" ? "services?checks=1" : "services",
+        ),
+        summaries<IncidentSummary>("incidents"),
         request<typeof monitor>("monitor"),
+        page === "Overview" ? request<ActivityItem[]>("activity") : [],
       ]);
+      if (current !== fetchNumber.current) return;
+      setRecent(activity);
       setMonitor(config);
-      setServices(s);
-      setIncidents(i);
+      setServices(s.sort((a, b) => a.name.localeCompare(b.name)));
+      setIncidents(
+        i.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+      );
       setError("");
       setSynced(
         new Date().toLocaleTimeString("en-GB", {
@@ -59,14 +75,14 @@ function App({ email, logout }: { email: string; logout: () => void }) {
         }),
       );
     } catch (e) {
-      setError((e as Error).message);
+      if (current === fetchNumber.current) setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (current === fetchNumber.current) setBusy(false);
     }
   }
   useEffect(() => {
     void refresh();
-  }, []);
+  }, [page]);
   useEffect(() => {
     if (mode || busy || !services.some((s) => s.endpoint)) return;
     const timer = setInterval(() => {
@@ -135,10 +151,13 @@ function App({ email, logout }: { email: string; logout: () => void }) {
       color: "purple",
     },
   ];
-  const recent = incidents
-    .flatMap((i) => i.timeline.map((event) => ({ event, i })))
-    .sort((a, b) => Date.parse(b.event.at) - Date.parse(a.event.at))
-    .slice(0, 5);
+  async function openIncident(id: string) {
+    try {
+      setMode(await request<Incident>("incidents/" + id));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const addingService = page === "Services" || !services.length;
   return (
     <>
@@ -273,7 +292,7 @@ function App({ email, logout }: { email: string; logout: () => void }) {
                     <button
                       className="incident"
                       key={i._id}
-                      onClick={() => setMode(i)}
+                      onClick={() => openIncident(i._id)}
                     >
                       <b className={i.severity}>{i.severity}</b>
                       <span>
@@ -328,11 +347,11 @@ function App({ email, logout }: { email: string; logout: () => void }) {
                   <div className="heading">
                     <h2>Recent activity</h2>
                   </div>
-                  {recent.map(({ event, i }, n) => (
-                    <button key={n} onClick={() => setMode(i)}>
+                  {recent.map(({ event, _id, title }, n) => (
+                    <button key={n} onClick={() => openIncident(_id)}>
                       <span className={"dot " + event.status} />
                       <span>
-                        <strong>{i.title}</strong> <span>· {event.note}</span>
+                        <strong>{title}</strong> <span>· {event.note}</span>
                       </span>
                       <small>{dateTime(event.at)}</small>
                     </button>

@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
-import { app } from "./app.ts";
+import { app, drain } from "./app.ts";
 import { Service, Incident } from "./models.ts";
 import { startMonitoring } from "./monitor.ts";
 import { initAuth } from "./auth.ts";
@@ -32,16 +32,23 @@ try {
   process.exit(1);
 }
 const port = Number(process.env.PORT || 4100);
-let monitoring: NodeJS.Timeout | undefined;
+let stopMonitoring: ReturnType<typeof startMonitoring> | undefined;
 const server = app.listen(port, production ? "0.0.0.0" : "127.0.0.1", () => {
   console.log("IncidentIQ ready at http://127.0.0.1:" + port);
-  monitoring = startMonitoring(port);
+  if (process.env.MONITOR_ENABLED !== "false" && !drain.stopping)
+    stopMonitoring = startMonitoring(port);
 });
 async function shutdown() {
-  clearInterval(monitoring);
-  server.close();
+  if (drain.stopping) return;
+  const deadline = setTimeout(() => {
+    console.error("Shutdown exceeded 20 seconds; forcing exit.");
+    process.exit(1);
+  }, 20000);
+  deadline.unref();
+  await drain.close(server, stopMonitoring);
   await mongoose.disconnect();
   await local?.stop({ doCleanup: false });
+  clearTimeout(deadline);
 }
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);

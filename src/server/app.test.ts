@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import request from "supertest";
-import { app } from "./app.ts";
+import { app, drain } from "./app.ts";
+import { once, EventEmitter } from "node:events";
 import { Service, Incident } from "./models.ts";
 import { serviceHealth, stages } from "../domain.ts";
-import { approvedURLs } from "./monitor.ts";
+import { approvedURLs, startMonitoring } from "./monitor.ts";
 
 let db: MongoMemoryServer;
 let service: string;
@@ -171,4 +172,159 @@ test("real HTTP checks debounce outages, recover independently and bound history
     60,
   );
   assert.equal(await Incident.countDocuments({ services: monitored._id }), 3);
+  const services = (await api.get("/api/services")).body;
+  assert.ok(services.every((s: { checks?: unknown }) => !s.checks));
+  const detailed = (await api.get("/api/services?checks=1")).body;
+  assert.equal(
+    detailed.find((s: { _id: string }) => s._id === monitored._id).checks
+      .length,
+    60,
+  );
 });
+
+test("note limit preserves earlier entries and still allows resolution", async () => {
+  const incident = (
+    await api
+      .post("/api/incidents")
+      .send({ ...report, services: [service] })
+      .expect(201)
+  ).body;
+  const path = "/api/incidents/" + incident._id;
+  const note = "a".repeat(1000);
+  await Incident.updateOne(
+    { _id: incident._id },
+    {
+      $push: {
+        timeline: {
+          $each: Array.from({ length: 498 }, () => ({
+            status: "Reported",
+            note,
+            at: new Date(),
+          })),
+        },
+      },
+    },
+  );
+  await api
+    .post(path + "/updates")
+    .send({ note, status: "Reported" })
+    .expect(200);
+  await api
+    .post(path + "/updates")
+    .send({ note, status: "Reported" })
+    .expect(409);
+  for (const status of stages.slice(1))
+    await api
+      .post(path + "/updates")
+      .send({ note, status })
+      .expect(200);
+  const detail = (await api.get(path).expect(200)).body;
+  assert.equal(detail.timeline.length, 504);
+  assert.equal(detail.timeline[0].note, report.note);
+  assert.equal(detail.status, "Resolved");
+  assert.equal((await api.get("/api/activity").expect(200)).body.length, 5);
+});
+
+test("cursor pages return all 10,000 summaries exactly once even with identical timestamps", async () => {
+  const client = request.agent(app);
+  await client
+    .post("/api/auth/register")
+    .send({ ...credentials, email: "pages@example.test" })
+    .expect(200);
+  const s = (await client.post("/api/services").send({ name: "Test" })).body;
+  const createdAt = new Date();
+  const accountId = new mongoose.Types.ObjectId(s.accountId);
+  const records = Array.from({ length: 10000 }, (_, i) => ({
+    _id: new mongoose.Types.ObjectId(),
+    accountId,
+    createdAt,
+    services: [new mongoose.Types.ObjectId(s._id)],
+    title: "Incident " + i,
+    severity: "P2",
+    owner: "Alex",
+    status: "Reported",
+    timeline: [{ status: "Reported", note: "detail only", at: createdAt }],
+  }));
+  await Incident.collection.insertMany(records);
+  const remaining = new Set(records.map((row) => String(row._id)));
+  let cursor = "";
+  do {
+    const page = await client
+      .get("/api/incidents" + (cursor ? "?after=" + cursor : ""))
+      .expect(200);
+    assert.equal(page.body.length, 100);
+    for (const item of page.body) {
+      assert.equal(item.timeline, undefined);
+      assert.ok(remaining.delete(item._id));
+    }
+    cursor = page.headers["x-next-cursor"] ?? "";
+  } while (cursor);
+  assert.equal(remaining.size, 0);
+  await client.get("/api/incidents?after=bad").expect(400);
+});
+
+test(
+  "shutdown rejects new work and waits for both an HTTP write and a running probe",
+  { timeout: 10000 },
+  async (t) => {
+    // Keep the disposable scheduler fixture independent of earlier monitors.
+    await Service.updateMany({ endpoint: "demo" }, { $unset: { endpoint: 1 } });
+    const client = request.agent(app);
+    await client
+      .post("/api/auth/register")
+      .send({ ...credentials, email: "drain@example.test" })
+      .expect(200);
+    const record = (
+      await client
+        .post("/api/services")
+        .send({ name: "Drain test", endpoint: "demo" })
+    ).body;
+    const gates = new EventEmitter();
+    const started = Promise.all([once(gates, "probe"), once(gates, "request")]);
+    const original = globalThis.fetch;
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (...args: Parameters<typeof fetch>) => {
+        gates.emit("probe");
+        await once(gates, "releaseProbe");
+        return original(...args);
+      },
+    );
+    app.post("/test-delayed", async (_req, res) => {
+      gates.emit("request");
+      await once(gates, "releaseRequest");
+      await Service.updateOne({ _id: record._id }, { name: "Drained" });
+      res.sendStatus(200);
+    });
+    const server = app.listen(0, "127.0.0.1");
+    t.after(() => {
+      server.close();
+    });
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing server address");
+    const pending = request(server)
+      .post("/test-delayed")
+      .then((r) => r.status);
+    const stop = startMonitoring(address.port);
+    await started;
+    const closing = drain.close(server, stop);
+    await request(server).get("/healthz").expect(503);
+    gates.emit("releaseRequest");
+    assert.equal(await pending, 200);
+    assert.ok(server.listening);
+    gates.emit("releaseProbe");
+    await closing;
+    assert.equal(server.listening, false);
+    assert.equal((await Service.findById(record._id).orFail()).name, "Drained");
+    assert.ok(
+      await Service.exists({
+        _id: record._id,
+        "checks.0": { $exists: true },
+        "checks.code": 200,
+      }),
+    );
+  },
+);

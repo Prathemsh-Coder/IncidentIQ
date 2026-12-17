@@ -23,6 +23,7 @@ serviceSchema.index(
   { accountId: 1, name: 1 },
   { unique: true, collation: { locale: "en", strength: 2 } },
 );
+serviceSchema.index({ accountId: 1, _id: -1 });
 serviceSchema.index(
   { accountId: 1, endpoint: 1 },
   { unique: true, partialFilterExpression: { endpoint: { $type: "string" } } },
@@ -52,7 +53,7 @@ const incidentSchema = new Schema(
   },
   { versionKey: false },
 );
-incidentSchema.index({ accountId: 1, createdAt: -1 });
+incidentSchema.index({ accountId: 1, _id: -1 });
 // Only automated incidents carry this key. Recovery releases it for the next outage.
 incidentSchema.index({ activeMonitor: 1 }, { unique: true, sparse: true });
 export const Service = mongoose.model(
