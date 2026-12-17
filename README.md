@@ -67,7 +67,9 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 | GET /api/incidents/:id | One account-owned incident with full timeline |
 | GET /api/activity | Five recent timeline events for the signed-in account |
 | POST /api/incidents | Report an incident with title, owner, severity, service IDs and a note |
-| POST /api/incidents/:id/updates | Append a note with the current or next status; resolved incidents are read-only |
+| POST /api/incidents/:id/updates | Send `expectedStatus` (the status seen when opening the editor), `status` and `note`. A stale status returns 409; a missing expected status returns 400. |
+
+For example, send `{"expectedStatus":"Reported","status":"Investigating","note":"Checking logs"}` to advance a report. To add a note without moving it, send the same current value in both status fields. Resolved incidents are read-only.
 
 List responses contain at most 100 items in descending ID order. Pass the `X-Next-Cursor` response header as the next request's `after` query parameter until that header is absent. The UI sorts service summaries alphabetically and reports by creation date. It fetches full timelines only when opened. Once a timeline reaches 500 events, additional same-status notes return 409, but status changes and automatic recovery remain available. Existing events are never silently discarded.
 
@@ -87,6 +89,7 @@ Codex assisted with scaffolding, implementation, testing and documentation. The 
 
 1. **Architecture and incident lifecycle.** Code0 traced a report from React to MongoDB and explained account isolation and automatic recovery. Checking the registered Mongoose models corrected an omission: the app uses two authentication collections as well as two workspace collections. Nine API tests and the browser workflow passed, including cross-account rejection and automated recovery. This was a read-only review; no application code changed.
 2. **Backend reliability review.** Code0 identified five risks in registration, monitoring, shutdown, timeline growth and list responses. The implementation now resumes interrupted setup, drains work before disconnecting, limits note growth and pages summaries. Tests injected three registration failures, delayed a probe and an HTTP write, and fetched 10,000 records without duplicates or omissions. The scheduler still requires a single designated instance.
+3. **Testing and debugging.** Code0 suggested competing updates, a full monitor timeline and logout across devices. Two stale editors reproduced a duplicate transition. The fix checks the editor's original status before saving. Tests verified one winner, preservation of all prior events on recovery, and that logging out one session leaves the other signed in. All 18 backend tests and the two-tab browser workflow passed.
 
 ## Known limitations
 

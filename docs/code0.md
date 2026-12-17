@@ -28,23 +28,14 @@
 
 **Outcome.** [Registration changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/8a7c00d) and [API, client and test changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/6c799e6). All 15 API/integration tests passed with disposable MongoDB databases, as did the TypeScript/Vite build and Edge browser workflow. See the [registration tests](../src/server/auth.test.ts) and [API tests](../src/server/app.test.ts).
 
-## How to start in VS Code
+## 3. Testing and debugging
 
-Open the IncidentIQ root folder. Use Ctrl+Shift+P → **CodeZero: Sign In**, then **Code Zero: Add a Repository to Your Team's Graph**. Choose just this repository. Check **Code Zero: Show Indexing Status** and open **CodeZero: Chat**. If needed, choose an authenticated provider or **CodeZero: Connect OpenRouter**. After a large change, use **Code Zero: Re-index a Repository**. Run the prompts separately, not in a different AI chat.
+**Task.** Ask Code0 to identify three scenarios not covered by the existing sequential tests and propose Supertest cases. Code0 suggested competing transitions, recovery at the note limit and independent logouts. The proposed assertions were checked against the application's rules before adapting them with Codex.
 
-## Follow-up ideas (not completed activities)
+**What the checks showed:**
 
-2. **Check the monitor.** Trace failed, failed, passed, failed, failed, failed, failed, passed, passed in the monitor. Predict which checks create and resolve an incident. Explain what happens to a manual P2 on the same service. Find the closest test and identify a gap. Do not edit files.
-3. **Design a regression test.** Inspect the incident update route. Distinguish an intentional same-status note from a stale update. Propose one small Supertest test for a missing edge case using the existing fixtures. Show a proposed diff only.
-4. **Review the UI.** Trace an expired session from an API 401 through React. Identify a confusing state or accessibility problem in the sign-in or incident form. Propose one small change and an exact browser check. Do not edit files.
+1. **Stale transitions.** On [85fafcb](https://github.com/Prathemsh-Coder/IncidentIQ/tree/85fafcb), two editors read Reported. When the second request arrived after the first committed, both returned 200 and the timeline showed Investigating twice. A parallel-only test could miss that ordering. The [editor](../src/client/Editor.tsx) now sends its original status, and the [API](../src/server/app.ts) checks it again in the atomic write. The [regression test](../src/server/app.test.ts) reverses submission order, checks for one 200 and one 409, retries after the winning write, and confirms that an intentional same-status note still succeeds.
+2. **Recovery at the note limit.** Code0 suggested trimming the timeline to 500. That would discard the original report. The limit applies to adding notes, not to completing a transition. The test fills the timeline to 500, verifies an extra note is rejected, then checks that recovery appends event 501 exactly once. The resolution timestamp matches the recovery event and the active monitor key is removed.
+3. **Independent logouts.** The correct session count for two signed-in devices is two before logout and one afterward. The [session test](../src/server/auth.test.ts) checks those counts, confirms replaying the revoked cookie returns 401, and verifies the other device can still read its account and incidents.
 
-## Independent checks to run after each response
-
-1. Inspect the [route](../src/server/app.ts) and [models](../src/server/models.ts); run `node --test src/server/auth.test.ts`. Verify the two-account assertions rather than relying on the UI alone.
-2. Compare the prediction with [the monitor](../src/server/monitor.ts), run `node --test src/server/app.test.ts` and reproduce recovery via Services. Count the checks including the simulated outage and restore buttons.
-3. Read the proposed diff. Confirm it tests a new case, not a copy. Run the relevant test before and after any agreed change and retain the output.
-4. Reproduce the issue in the browser. Check keyboard navigation and the mobile layout before accepting a change. Run `npm run test:browser`.
-
-## Record each real activity
-
-For each of 3–5 actual sessions, summarize the task, Code0's specific suggestion, what you accepted or rejected and why, the independent check you performed, and the observed result. Link a test or commit when useful. Summarize the completed activities in the README before submission.
+**Outcome.** [Fix and tests](https://github.com/Prathemsh-Coder/IncidentIQ/commit/d8baa74). All 18 backend tests passed with disposable MongoDB databases. The production build and [Edge browser workflow](../src/server/browser.test.ts) passed. Two tabs opened the same incident; the stale tab showed a conflict and kept its unsaved text.
