@@ -10,7 +10,11 @@ import { approvedURLs } from "./monitor.ts";
 
 let db: MongoMemoryServer;
 let service: string;
-const api = request(app);
+const api = request.agent(app);
+const credentials = {
+  email: "first@example.test",
+  password: "testing-only-123",
+};
 const report = {
   title: "Latency spike",
   severity: "P1",
@@ -21,6 +25,7 @@ before(async () => {
   db = await MongoMemoryServer.create();
   await mongoose.connect(db.getUri("test"));
   await Promise.all([Service.init(), Incident.init()]);
+  await api.post("/api/auth/register").send(credentials).expect(200);
   service = (
     await api.post("/api/services").send({ name: "Checkout" }).expect(201)
   ).body._id;

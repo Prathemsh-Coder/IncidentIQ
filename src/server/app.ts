@@ -2,7 +2,10 @@ import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { nextStage, priorities, stages } from "../domain.ts";
 import { Incident, Service } from "./models.ts";
-import { monitor, targets } from "./monitor.ts";
+import helmet from "helmet";
+import mongoose from "mongoose";
+import { auth, requireSession } from "./auth.ts";
+import { monitor, targets, demoHealth } from "./monitor.ts";
 
 const id = z
   .string()
@@ -24,10 +27,34 @@ const update = z.strictObject({ status: z.enum(stages), note });
 
 export const app = express();
 app.disable("x-powered-by");
+if (process.env.RENDER === "true") app.set("trust proxy", 1);
+app.use(
+  helmet({
+    contentSecurityPolicy:
+      process.env.NODE_ENV === "production" ? undefined : false,
+  }),
+);
+app.get("/healthz", (_req, res) =>
+  res.sendStatus(mongoose.connection.readyState === 1 ? 200 : 503),
+);
+app.get("/api/monitor/demo/health", demoHealth);
+app.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  if (req.method === "POST" && !req.is("application/json"))
+    return res.status(415).json({ error: "JSON required." });
+  next();
+});
 app.use(express.json({ limit: "24kb" }));
+app.use("/api/auth", auth);
+app.use("/api", requireSession);
+app.get("/api/auth/me", (_req, res) => res.json({ email: res.locals.email }));
 app.use("/api/monitor", monitor);
 app.get("/api/services", async (_req, res) => {
-  res.json(await Service.find().sort({ name: 1 }).lean());
+  res.json(
+    await Service.find({ accountId: res.locals.accountId })
+      .sort({ name: 1 })
+      .lean(),
+  );
 });
 app.post("/api/services", async (req, res) => {
   const data = z
@@ -36,14 +63,23 @@ app.post("/api/services", async (req, res) => {
       endpoint: z.enum(targets).optional(),
     })
     .parse(req.body);
-  res.status(201).json(await Service.create(data));
+  res
+    .status(201)
+    .json(await Service.create({ ...data, accountId: res.locals.accountId }));
 });
 app.get("/api/incidents", async (_req, res) => {
-  res.json(await Incident.find().sort({ createdAt: -1 }).lean());
+  res.json(
+    await Incident.find({ accountId: res.locals.accountId })
+      .sort({ createdAt: -1 })
+      .lean(),
+  );
 });
 app.post("/api/incidents", async (req, res) => {
   const { note, ...fields } = report.parse(req.body);
-  const count = await Service.countDocuments({ _id: { $in: fields.services } });
+  const count = await Service.countDocuments({
+    accountId: res.locals.accountId,
+    _id: { $in: fields.services },
+  });
   if (count !== fields.services.length)
     return res.status(422).json({ error: "Select existing services only." });
   const now = new Date();
@@ -51,6 +87,7 @@ app.post("/api/incidents", async (req, res) => {
   res.status(201).json(
     await Incident.create({
       ...fields,
+      accountId: res.locals.accountId,
       status,
       createdAt: now,
       timeline: [{ note, at: now, status }],
@@ -60,7 +97,10 @@ app.post("/api/incidents", async (req, res) => {
 app.post("/api/incidents/:id/updates", async (req, res) => {
   const _id = id.parse(req.params.id);
   const { status, note } = update.parse(req.body);
-  const current = await Incident.findById(_id)
+  const current = await Incident.findOne({
+    _id,
+    accountId: res.locals.accountId,
+  })
     .select("status activeMonitor")
     .lean();
   if (!current) return res.status(404).json({ error: "Incident not found." });
@@ -76,7 +116,7 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
   const at = new Date();
   // Compare and update atomically so concurrent transitions cannot overwrite each other.
   const saved = await Incident.findOneAndUpdate(
-    { _id, status: current.status },
+    { _id, accountId: res.locals.accountId, status: current.status },
     {
       $set: status === "Resolved" ? { status, resolvedAt: at } : { status },
       $push: { timeline: { note, at, status } },
@@ -100,14 +140,16 @@ const errors: ErrorRequestHandler = (err, _req, res, _next) => {
       error: [issue?.path.join("."), issue?.message].filter(Boolean).join(": "),
     });
   }
-  if (err.code === 11000)
+  if (err.code === 11000 && err.keyPattern?.email)
     return res
       .status(409)
-      .json({
-        error: err.keyPattern?.endpoint
-          ? "This endpoint already has a monitor."
-          : "A service with that name already exists.",
-      });
+      .json({ error: "This email is already registered. Sign in instead." });
+  if (err.code === 11000)
+    return res.status(409).json({
+      error: err.keyPattern?.endpoint
+        ? "This endpoint already has a monitor."
+        : "A service with that name already exists.",
+    });
   if (err.status === 400 || err.status === 413)
     return res.status(err.status).json({ error: "Invalid or oversized JSON." });
   console.error(err.name);

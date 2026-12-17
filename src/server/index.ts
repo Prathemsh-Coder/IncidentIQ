@@ -5,10 +5,13 @@ import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { app } from "./app.ts";
 import { Service, Incident } from "./models.ts";
 import { startMonitoring } from "./monitor.ts";
-import { seedDemo } from "./seed.ts";
+import { initAuth } from "./auth.ts";
+const production = process.env.NODE_ENV === "production";
 
 let local: MongoMemoryServer | undefined;
 let uri = process.env.MONGODB_URI;
+if (!uri && production)
+  throw new Error("MONGODB_URI is required in production.");
 if (!uri) {
   const dbPath = resolve(".data");
   await mkdir(dbPath, { recursive: true });
@@ -19,8 +22,7 @@ if (!uri) {
 }
 try {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
-  await Promise.all([Service.init(), Incident.init()]);
-  if (local) await seedDemo();
+  await Promise.all([Service.init(), Incident.init(), initAuth()]);
 } catch {
   console.error(
     "Could not initialize MongoDB. Check the connection string and database access.",
@@ -31,7 +33,7 @@ try {
 }
 const port = Number(process.env.PORT || 4100);
 let monitoring: NodeJS.Timeout | undefined;
-const server = app.listen(port, "127.0.0.1", () => {
+const server = app.listen(port, production ? "0.0.0.0" : "127.0.0.1", () => {
   console.log("IncidentIQ ready at http://127.0.0.1:" + port);
   monitoring = startMonitoring(port);
 });

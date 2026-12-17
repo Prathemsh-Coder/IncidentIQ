@@ -2,7 +2,8 @@ import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
-import { Router } from "express";
+import { randomBytes } from "node:crypto";
+import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { Incident, Service } from "./models.ts";
 
@@ -35,7 +36,11 @@ export function approvedURLs(raw: string) {
 }
 const approved = approvedURLs(process.env.MONITOR_URLS ?? "");
 export const targets = ["demo", ...approved];
-let demoDown = false;
+const localKey = randomBytes(32).toString("hex");
+export const demoHealth: RequestHandler = (req, res) => {
+  if (req.get("x-demo-key") !== localKey) return res.sendStatus(404);
+  res.sendStatus(req.get("x-demo-down") === "true" ? 503 : 200);
+};
 
 // Pin the validated address for this request. Keep the original hostname for TLS.
 async function publicStatus(endpoint: string, signal: AbortSignal) {
@@ -63,7 +68,7 @@ async function publicStatus(endpoint: string, signal: AbortSignal) {
   });
 }
 
-async function probe(endpoint: string, port: number) {
+async function probe(endpoint: string, port: number, down: boolean) {
   const start = performance.now();
   const signal = AbortSignal.timeout(5000);
   let code = 0;
@@ -71,7 +76,11 @@ async function probe(endpoint: string, port: number) {
     if (endpoint === "demo") {
       const response = await fetch(
         "http://127.0.0.1:" + port + "/api/monitor/demo/health",
-        { signal, redirect: "manual" },
+        {
+          signal,
+          redirect: "manual",
+          headers: { "x-demo-key": localKey, "x-demo-down": String(down) },
+        },
       );
       code = response.status;
       await response.body?.cancel();
@@ -97,16 +106,24 @@ async function probe(endpoint: string, port: number) {
 }
 
 const running = new Set<string>();
-export async function checkEndpoint(endpoint: string, port: number) {
-  if (!targets.includes(endpoint) || running.has(endpoint)) return;
-  running.add(endpoint);
+export async function checkEndpoint(id: string, port: number, down?: boolean) {
+  if (running.has(id)) return;
+  running.add(id);
   try {
-    const service = await Service.findOne({ endpoint }).select("name");
-    if (!service) return;
-    const check = await probe(endpoint, port);
+    const service = await Service.findById(id).select(
+      "name accountId endpoint demoDown",
+    );
+    if (!service?.endpoint || !targets.includes(service.endpoint)) return;
+    const { endpoint, accountId } = service;
+    const check = await probe(
+      endpoint,
+      port,
+      down ?? service.demoDown ?? false,
+    );
     const saved = await Service.findOneAndUpdate(
       { _id: service._id, endpoint },
       {
+        ...(down === undefined ? {} : { $set: { demoDown: down } }),
         $push: { checks: { $each: [check], $slice: -60 } },
       },
       { returnDocument: "after" },
@@ -120,7 +137,7 @@ export async function checkEndpoint(endpoint: string, port: number) {
         (check.code ? "HTTP " + check.code : "no response") +
         ".";
       await Incident.updateOne(
-        { activeMonitor },
+        { activeMonitor, accountId },
         {
           $setOnInsert: {
             activeMonitor,
@@ -137,7 +154,7 @@ export async function checkEndpoint(endpoint: string, port: number) {
       );
     } else if (checks.length >= 2 && checks.slice(-2).every((c) => c.ok)) {
       await Incident.updateOne(
-        { activeMonitor },
+        { activeMonitor, accountId },
         {
           $set: { status: "Resolved", resolvedAt: at },
           $unset: { activeMonitor: 1 },
@@ -153,16 +170,17 @@ export async function checkEndpoint(endpoint: string, port: number) {
     }
     return check;
   } finally {
-    running.delete(endpoint);
+    running.delete(id);
   }
 }
 
 export function startMonitoring(port: number) {
   const tick = async () => {
-    const enabled = await Service.distinct("endpoint", {
-      endpoint: { $in: targets },
-    });
-    await Promise.all(enabled.map((endpoint) => checkEndpoint(endpoint, port)));
+    const enabled = Service.find({ endpoint: { $in: targets } })
+      .select("_id")
+      .cursor();
+    for await (const service of enabled)
+      await checkEndpoint(String(service._id), port);
   };
   const run = () =>
     void tick().catch(() =>
@@ -173,21 +191,30 @@ export function startMonitoring(port: number) {
 }
 
 export const monitor = Router();
-monitor.get("/", (_req, res) => res.json({ targets, demoDown }));
-monitor.get("/demo/health", (_req, res) =>
-  res.sendStatus(demoDown ? 503 : 200),
-);
+monitor.get("/", async (_req, res) => {
+  const demo = await Service.findOne({
+    accountId: res.locals.accountId,
+    endpoint: "demo",
+  })
+    .select("demoDown")
+    .lean();
+  res.json({ targets, demoDown: demo?.demoDown ?? false });
+});
 monitor.post("/demo", async (req, res) => {
   const { down } = z.strictObject({ down: z.boolean() }).parse(req.body);
   const address = req.socket.address();
   if (!("port" in address)) return res.sendStatus(503);
-  if (!(await Service.exists({ endpoint: "demo" })))
+  const service = await Service.findOne({
+    accountId: res.locals.accountId,
+    endpoint: "demo",
+  }).select("_id");
+  if (!service)
     return res.status(404).json({ error: "Add a demo monitor first." });
-  if (running.has("demo"))
+  const check = await checkEndpoint(String(service._id), address.port, down);
+  if (!check)
     return res
       .status(409)
       .json({ error: "A check is running. Retry shortly." });
-  demoDown = down;
-  const check = await checkEndpoint("demo", address.port);
+
   res.json(check);
 });

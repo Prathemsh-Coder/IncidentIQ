@@ -3,6 +3,8 @@ import { priorities, stages } from "../domain.ts";
 
 const serviceSchema = new Schema(
   {
+    accountId: { type: Schema.Types.ObjectId, required: true },
+    demoDown: Boolean,
     name: { type: String, required: true, trim: true, maxlength: 60 },
     endpoint: String,
     checks: {
@@ -18,10 +20,13 @@ const serviceSchema = new Schema(
   { versionKey: false },
 );
 serviceSchema.index(
-  { name: 1 },
+  { accountId: 1, name: 1 },
   { unique: true, collation: { locale: "en", strength: 2 } },
 );
-serviceSchema.index({ endpoint: 1 }, { unique: true, sparse: true });
+serviceSchema.index(
+  { accountId: 1, endpoint: 1 },
+  { unique: true, partialFilterExpression: { endpoint: { $type: "string" } } },
+);
 
 const eventSchema = new Schema(
   {
@@ -34,6 +39,7 @@ const eventSchema = new Schema(
 
 const incidentSchema = new Schema(
   {
+    accountId: { type: Schema.Types.ObjectId, required: true },
     title: { type: String, required: true, maxlength: 120 },
     owner: { type: String, required: true, maxlength: 60 },
     services: [{ type: Schema.Types.ObjectId, ref: "Service", required: true }],
@@ -46,8 +52,16 @@ const incidentSchema = new Schema(
   },
   { versionKey: false },
 );
-incidentSchema.index({ createdAt: -1 });
+incidentSchema.index({ accountId: 1, createdAt: -1 });
 // Only automated incidents carry this key. Recovery releases it for the next outage.
 incidentSchema.index({ activeMonitor: 1 }, { unique: true, sparse: true });
-export const Service = mongoose.model("Service", serviceSchema);
-export const Incident = mongoose.model("Incident", incidentSchema);
+export const Service = mongoose.model(
+  "Service",
+  serviceSchema,
+  "workspaceServices",
+);
+export const Incident = mongoose.model(
+  "Incident",
+  incidentSchema,
+  "workspaceIncidents",
+);

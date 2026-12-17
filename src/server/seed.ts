@@ -1,8 +1,8 @@
 import { stages, type Priority } from "../domain.ts";
 import { Service, Incident } from "./models.ts";
 
-export async function seedDemo() {
-  if (await Service.exists({})) return;
+export async function seedDemo(accountId: string) {
+  if (await Service.exists({ accountId })) return;
   const services = await Service.insertMany(
     [
       "Checkout API",
@@ -11,7 +11,7 @@ export async function seedDemo() {
       "Notifications",
       "Identity",
       "Web storefront",
-    ].map((name) => ({ name })),
+    ].map((name) => ({ name, accountId })),
   );
   const samples: [string, Priority, string, number[], number, string[]][] = [
     [
@@ -85,6 +85,7 @@ export async function seedDemo() {
         status: stages[n],
       }));
       return {
+        accountId,
         title,
         severity,
         owner,
