@@ -56,4 +56,34 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await row.click();
   await expect(dialog.getByRole("listitem")).toHaveCount(5);
   await expect(dialog.getByText("Moving to Resolved")).toBeVisible();
+  await dialog.getByLabel("Close").click();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  await page.getByRole("button", { name: "Set up a monitor" }).click();
+  await dialog.getByLabel("Service name").fill("Billing");
+  await dialog.getByLabel("Health check").selectOption("demo");
+  await dialog.getByRole("button", { name: "Add service" }).click();
+  const run = page.getByRole("button", { name: "Check now" });
+  await run.click();
+  await expect(page.getByText("1 of 1 passed", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Simulate outage" }).click();
+  await run.click();
+  await run.click();
+  await expect(page.getByText("Outage", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Restore demo API" }).click();
+  await run.click();
+  await expect(page.getByText("Operational", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("3 of 6 passed", { exact: false })).toBeVisible();
+  if (process.env.CAPTURE_DEMO === "1") {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.screenshot({ path: "docs/monitor.png", fullPage: true });
+  }
+  await page.getByRole("button", { name: "Incidents", exact: true }).click();
+  const recovery = page
+    .locator(".incident")
+    .filter({ hasText: "Billing is unavailable" });
+  await expect(recovery).toContainText("Resolved");
+  await recovery.click();
+  await expect(
+    dialog.getByText("Recovered after two successful checks."),
+  ).toBeVisible();
 });

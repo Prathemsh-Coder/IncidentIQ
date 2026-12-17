@@ -12,11 +12,13 @@ export type EditorMode = "service" | "report" | Incident;
 export function Editor({
   mode,
   services,
+  targets,
   close,
   refresh,
 }: {
   mode: EditorMode;
   services: Service[];
+  targets: string[];
   close: () => void;
   refresh: () => void;
 }) {
@@ -35,8 +37,10 @@ export function Editor({
     setError("");
     setSaving(true);
     try {
-      if (mode === "service") await request("services", data);
-      else if (incident)
+      if (mode === "service") {
+        if (!data.endpoint) delete data.endpoint;
+        await request("services", data);
+      } else if (incident)
         await request("incidents/" + incident._id + "/updates", data);
       else {
         const ids = fields.getAll("services");
@@ -64,16 +68,39 @@ export function Editor({
       </div>
       <form onSubmit={submit}>
         {mode === "service" ? (
-          <label>
-            Service name
-            <input
-              name="name"
-              required
-              minLength={2}
-              maxLength={60}
-              placeholder="e.g. Billing API"
-            />
-          </label>
+          <>
+            <label>
+              Service name
+              <input
+                name="name"
+                required
+                minLength={2}
+                maxLength={60}
+                placeholder="e.g. Billing API"
+              />
+            </label>
+            <label>
+              Health check
+              <select name="endpoint">
+                <option value="">Manual reporting only</option>
+                {targets
+                  .filter(
+                    (target) => !services.some((s) => s.endpoint === target),
+                  )
+                  .map((target) => (
+                    <option key={target} value={target}>
+                      {target === "demo"
+                        ? "Local demo API (test outages)"
+                        : target}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <p className="hint">
+              Checks run every minute. Each endpoint can be attached to one
+              service. Configure approved HTTPS endpoints in MONITOR_URLS.
+            </p>
+          </>
         ) : incident ? (
           <>
             <p>
@@ -97,9 +124,17 @@ export function Editor({
                   <option value={incident.status}>
                     {incident.status} — add a note
                   </option>
-                  <option value={next}>Move to {next}</option>
+                  {!(incident.activeMonitor && next === "Resolved") && (
+                    <option value={next}>Move to {next}</option>
+                  )}
                 </select>
               </label>
+            )}
+            {incident.activeMonitor && (
+              <p className="hint">
+                The monitor resolves this incident after two consecutive
+                successful checks.
+              </p>
             )}
           </>
         ) : (

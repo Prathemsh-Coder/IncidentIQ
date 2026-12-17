@@ -1,0 +1,63 @@
+.monitors {
+  margin-bottom: 22px;
+}
+.monitors h2,
+.demoControls,
+.monitorTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.monitorTop {
+  justify-content: space-between;
+}
+.monitor {
+  padding: 20px 22px;
+  overflow-wrap: anywhere;
+}
+.monitor h3 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.monitor .badge {
+  margin-left: 6px;
+}
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.history {
+  display: grid;
+  grid-template-columns: repeat(60, 1fr);
+  gap: clamp(1px, 0.24vw, 4px);
+  margin: 17px 0 7px;
+}
+.history i {
+  background: #e9edf4;
+  border-radius: 3px;
+  height: 32px;
+}
+.history .pass {
+  background: #17ad83;
+}
+.history .fail {
+  background: #e35662;
+}
+.demoControls {
+  margin-top: 17px;
+  gap: 16px;
+}
+.demoControls button:first-child {
+  border: 1px solid #d4dbe7;
+  padding: 7px 12px;
+}
+.monitorFoot,
+.monitor + .monitor {
+  border-top: 1px solid var(--border);
+}
+.monitorFoot {
+  padding: 13px 22px;
+  background: #fafbfe;
+}

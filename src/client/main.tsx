@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { serviceHealth, type Incident, type Service } from "../domain.ts";
 import { Editor, type EditorMode } from "./Editor.tsx";
+import { Monitors } from "./Monitors.tsx";
 import { dateTime, names, request } from "./api.ts";
 import "./style.css";
 
@@ -33,13 +34,19 @@ function App() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [synced, setSynced] = useState("");
+  const [monitor, setMonitor] = useState<{
+    targets: string[];
+    demoDown: boolean;
+  }>({ targets: [], demoDown: false });
   async function refresh() {
     setBusy(true);
     try {
-      const [s, i] = await Promise.all([
+      const [s, i, config] = await Promise.all([
         request<Service[]>("services"),
         request<Incident[]>("incidents"),
+        request<typeof monitor>("monitor"),
       ]);
+      setMonitor(config);
       setServices(s);
       setIncidents(i);
       setError("");
@@ -58,6 +65,13 @@ function App() {
   useEffect(() => {
     void refresh();
   }, []);
+  useEffect(() => {
+    if (mode || busy || !services.some((s) => s.endpoint)) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [mode, busy, services]);
   function go(p: Page) {
     setPage(p);
     setQuery("");
@@ -204,6 +218,14 @@ function App() {
                 ))}
               </section>
             )}
+            {page === "Services" && (
+              <Monitors
+                services={services}
+                config={monitor}
+                refresh={refresh}
+                add={() => setMode("service")}
+              />
+            )}
             <div className={overview ? "columns" : ""}>
               {page !== "Services" && (
                 <section className="panel incidents">
@@ -280,7 +302,9 @@ function App() {
                   </div>
                   {health.map((s) => (
                     <div className="service" key={s._id}>
-                      <strong>{s.name}</strong>
+                      <strong>
+                        {s.name} {s.endpoint && <small> · monitored</small>}
+                      </strong>
                       <span className={s.health}>{s.health}</span>
                     </div>
                   ))}
@@ -318,6 +342,7 @@ function App() {
         <Editor
           mode={mode}
           services={services}
+          targets={monitor.targets}
           close={() => setMode(null)}
           refresh={refresh}
         />
