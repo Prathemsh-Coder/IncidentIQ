@@ -28,6 +28,12 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   page.setDefaultTimeout(5000);
   await page.goto("http://127.0.0.1:" + address.port);
   const dialog = page.getByRole("dialog");
+  const email = "reviewer@example.test";
+  const password = "temporary-test-user";
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("button", { name: "Add service" }).click();
   await dialog.getByLabel("Service name").fill("Orders");
   await dialog.getByRole("button", { name: "Add service" }).click();
@@ -57,6 +63,10 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await expect(dialog.getByRole("listitem")).toHaveCount(5);
   await expect(dialog.getByText("Moving to Resolved")).toBeVisible();
   await dialog.getByLabel("Close").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Services", exact: true }).click();
   await page.getByRole("button", { name: "Set up a monitor" }).click();
   await dialog.getByLabel("Service name").fill("Billing");

@@ -11,12 +11,13 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Server,
+  LogOut,
   TriangleAlert,
   RadioTower,
 } from "lucide-react";
 import { serviceHealth, type Incident, type Service } from "../domain.ts";
 import { Editor, type EditorMode } from "./Editor.tsx";
+import { Account } from "./Account.tsx";
 import { Monitors } from "./Monitors.tsx";
 import { dateTime, names, request } from "./api.ts";
 import "./style.css";
@@ -24,7 +25,7 @@ import "./style.css";
 const pages = ["Overview", "Incidents", "Services"] as const;
 type Page = (typeof pages)[number];
 const icons = [LayoutDashboard, TriangleAlert, Layers];
-function App() {
+function App({ email, logout }: { email: string; logout: () => void }) {
   const [page, setPage] = useState<Page>("Overview");
   const [services, setServices] = useState<Service[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -163,9 +164,13 @@ function App() {
               );
             })}
           </nav>
-          <span className="workspace">
-            <Server size={15} /> Operations
-          </span>
+          <div className="accountBar">
+            <span title={email}>{email}</span>
+            <button onClick={logout}>
+              <LogOut size={16} />
+              Sign out
+            </button>
+          </div>
         </div>
       </header>
       <main className="wrap">
@@ -350,4 +355,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Account>
+    {(user, logout) => <App email={user.email} logout={logout} />}
+  </Account>,
+);

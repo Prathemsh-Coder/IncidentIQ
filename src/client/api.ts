@@ -9,6 +9,8 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
           body: JSON.stringify(body),
         },
   );
+  if (response.status === 401 && !path.startsWith("auth/"))
+    window.dispatchEvent(new Event("session-ended"));
   if (!response.headers.get("content-type")?.includes("application/json"))
     throw new Error(
       "API unavailable. Wait for MongoDB to start, then refresh.",

@@ -1,0 +1,189 @@
+.access {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100dvh;
+  background: white;
+}
+.accessStory {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 48px;
+  padding: clamp(30px, 5vw, 85px) clamp(40px, 7vw, 130px);
+  background:
+    radial-gradient(ellipse at 120% 70%, #203b83, transparent 63%), #0d1931;
+  color: white;
+}
+.accessStory .brand {
+  font-size: 24px;
+}
+.storyBody {
+  max-width: 445px;
+}
+.kicker,
+.private,
+.storyExample span,
+.accountBar,
+.samples {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.kicker {
+  color: #89dccc;
+  letter-spacing: 2px;
+  font-weight: 600;
+  font-size: 11px;
+}
+.storyBody h1 {
+  font-size: clamp(42px, 4.8vw, 80px);
+  letter-spacing: -0.055em;
+  line-height: 1.06;
+  margin: 24px 0 20px;
+}
+.storyBody p {
+  color: #c6d1ea;
+  font-size: 17px;
+  max-width: 365px;
+}
+.storyExample {
+  margin-top: 42px;
+  border: 1px solid #ffffff28;
+  background: #ffffff09;
+  padding: 22px 24px;
+  border-radius: 14px;
+}
+.storyExample > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.storyExample span {
+  color: #72e6c1;
+  font-size: 13px;
+}
+.storyExample small,
+.private {
+  color: #adc0e4;
+  font-size: 13px;
+}
+.signal {
+  margin: 20px 0;
+  gap: 4px;
+}
+.signal i {
+  height: 36px;
+  border-radius: 2px;
+  background: #50c7ac;
+  flex: 1;
+}
+.signal .bad {
+  background: #ff847d;
+}
+.accessForm {
+  display: grid;
+  place-items: center;
+  padding: 28px;
+}
+.accessForm form {
+  width: min(390px, 100%);
+  padding: 0;
+  gap: 22px;
+}
+.accessForm h2 {
+  font-size: 32px;
+  letter-spacing: -1.2px;
+}
+.accessForm p:not(.error),
+.swap {
+  color: var(--muted);
+  margin: 5px 0 8px;
+  font-size: 15px;
+}
+.accessForm input:not([type="checkbox"]) {
+  padding: 14px;
+}
+.accessForm .password input {
+  padding-right: 48px;
+}
+.accessForm .primary {
+  padding: 14px;
+}
+.password {
+  position: relative;
+}
+.password button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 8px;
+  color: var(--muted);
+}
+.swap {
+  text-align: center;
+}
+.swap button {
+  font-size: 14px;
+}
+.accountBar {
+  margin-left: auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.accountBar span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 180px;
+}
+.accountBar button {
+  flex-shrink: 0;
+}
+@media (max-width: 900px) {
+  .accessStory {
+    padding: 36px;
+  }
+  .accountBar span {
+    display: none;
+  }
+  header .wrap {
+    gap: 3%;
+  }
+}
+@media (max-width: 720px) {
+  .access {
+    display: block;
+  }
+  .accessStory {
+    padding: 23px 7%;
+  }
+  .storyBody,
+  .private {
+    display: none;
+  }
+  .accessForm {
+    padding: 45px 7%;
+  }
+  .accessForm h2 {
+    font-size: 28px;
+  }
+  .accountBar {
+    order: -1;
+  }
+  .brand {
+    order: -2;
+  }
+  .accountBar span {
+    display: block;
+    max-width: 105px;
+  }
+  .accountBar button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 440px) {
+  .accountBar span {
+    display: none;
+  }
+}
