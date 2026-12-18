@@ -39,3 +39,20 @@
 3. **Independent logouts.** The correct session count for two signed-in devices is two before logout and one afterward. The [session test](../src/server/auth.test.ts) checks those counts, confirms replaying the revoked cookie returns 401, and verifies the other device can still read its account and incidents.
 
 **Outcome.** [Fix and tests](https://github.com/Prathemsh-Coder/IncidentIQ/commit/d8baa74). All 18 backend tests passed with disposable MongoDB databases. The production build and [Edge browser workflow](../src/server/browser.test.ts) passed. Two tabs opened the same incident; the stale tab showed a conflict and kept its unsaved text.
+
+## 4. Frontend performance, feedback and accessibility
+
+**Task.** Review the React workspace for unnecessary requests, stale edits, form feedback, accessibility and maintainability. Code0 proposed five improvements. Codex assisted with implementation and verification outside the extension.
+
+**What changed.** The old client followed every cursor before rendering. Simply showing the first page would have made the dashboard totals incorrect. The [workspace routes](../src/server/workspace.ts) now compute account-wide metrics and apply filters before pagination. The [refresh hooks](../src/client/useWorkspace.ts) cancel superseded requests. Separate [list components](../src/client/Lists.tsx) and [form fields](../src/client/Fields.tsx) keep the navigation shell independent of form state.
+
+Code0 correctly identified a missing conflict-recovery action. The draft already survived a rejected save, but closing the editor to reopen the incident lost it. **Review latest incident** now fetches the new status and timeline in place. The user reviews the draft before choosing whether to submit it. For monitor accessibility, the visual strip is paired with an expandable table rather than turning 60 tiny bars into permanent tab stops.
+
+**Independent checks.** The [API tests](../src/server/app.test.ts) checked account totals, service health, validation, filtering and pagination against 10,000 records. The [browser test](../src/server/browser.test.ts) used an isolated MongoDB database and Edge:
+
+- With 120 incidents, the first list request displayed 25 rows. The second request followed a cursor only after **Load more**. Searching found an older report. The dashboard showed 113 open reports while rendering five.
+- Delayed one refresh, triggered another and observed cancellation of the earlier request. Demo checks on Services did not fetch the incident list or recent activity.
+- Verified that a stale tab could show the newer timeline and keep its draft. A duplicate form submission produced one report request.
+- Checked blank and overlong fields, a simulated network failure and interrupted registration. Verified the seven chart labels with keyboard navigation and opened a 60-row monitor history at 360px without page overflow.
+
+**Outcome.** [Server changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/8d13272) and [UI changes](https://github.com/Prathemsh-Coder/IncidentIQ/commit/c4b7fe4). The production build, 18 backend tests and browser workflow passed. No render-time speedup is claimed; network requests and user-visible behavior were measured, not React profiler timings.

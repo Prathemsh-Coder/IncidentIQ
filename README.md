@@ -58,12 +58,13 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 | GET /api/auth/me | Return the signed-in email or 401 |
 | POST /api/auth/logout | Revoke the session; send an empty JSON object |
 | GET /healthz | Database connection readiness, 200 or 503 |
-| GET /api/services | Service summaries; add `?checks=1` to include the last 60 checks per monitored service |
+| GET /api/services | Paged service summaries; `health=1` adds active counts and health, `checks=1` includes check history |
 | POST /api/services | Add a named service with an optional approved endpoint |
-| GET /api/monitor | List approved targets and demo state |
+| GET /api/monitor | List approved targets, attached monitors and demo state. Use `checks=1` for probe history. |
 | GET /api/monitor/demo/health | Internal demo target, requires a process-only key |
 | POST /api/monitor/demo | Set the demo state with a boolean `down` field and run one check |
-| GET /api/incidents | Incident summaries without timelines |
+| GET /api/overview | Workspace totals and daily counts. Send `days` as eight comma-separated local midnight timestamps in milliseconds. |
+| GET /api/incidents | Paged summaries without timelines. Filter by `status`, `severity` and literal search text `q`. |
 | GET /api/incidents/:id | One account-owned incident with full timeline |
 | GET /api/activity | Five recent timeline events for the signed-in account |
 | POST /api/incidents | Report an incident with title, owner, severity, service IDs and a note |
@@ -71,7 +72,11 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 
 For example, send `{"expectedStatus":"Reported","status":"Investigating","note":"Checking logs"}` to advance a report. To add a note without moving it, send the same current value in both status fields. Resolved incidents are read-only.
 
-List responses contain at most 100 items in descending ID order. Pass the `X-Next-Cursor` response header as the next request's `after` query parameter until that header is absent. The UI sorts service summaries alphabetically and reports by creation date. It fetches full timelines only when opened. Once a timeline reaches 500 events, additional same-status notes return 409, but status changes and automatic recovery remain available. Existing events are never silently discarded.
+If another editor changes the status, select **Review latest incident** to reload its history without losing your draft. No update is resubmitted automatically. If the incident is now resolved, the unsaved text remains available to copy.
+
+Incident and service lists accept a `limit` of 1–100. Pass the `X-Next-Cursor` response header as the next request's `after` parameter until that header is absent. Reports are ordered by creation date, then ID; services use descending ID. The dashboard previews five active incidents and six services. Its totals cover the entire account, not just these previews. The full lists start with 25 records; search and filters apply before pagination.
+
+The UI fetches full timelines only when opened. Once a timeline reaches 500 events, additional same-status notes return 409, but status changes and automatic recovery remain available. Existing events are never silently discarded.
 
 Service health is derived from all open incidents, not stored separately. An open P0 takes precedence over lower severities. Average resolution is the mean time from report to resolution across closed incidents, rounded to minutes. Unknown references, malformed requests and invalid transitions return JSON errors.
 
@@ -90,9 +95,10 @@ Codex assisted with scaffolding, implementation, testing and documentation. The 
 1. **Architecture and incident lifecycle.** Code0 traced a report from React to MongoDB and explained account isolation and automatic recovery. Checking the registered Mongoose models corrected an omission: the app uses two authentication collections as well as two workspace collections. Nine API tests and the browser workflow passed, including cross-account rejection and automated recovery. This was a read-only review; no application code changed.
 2. **Backend reliability review.** Code0 identified five risks in registration, monitoring, shutdown, timeline growth and list responses. The implementation now resumes interrupted setup, drains work before disconnecting, limits note growth and pages summaries. Tests injected three registration failures, delayed a probe and an HTTP write, and fetched 10,000 records without duplicates or omissions. The scheduler still requires a single designated instance.
 3. **Testing and debugging.** Code0 suggested competing updates, a full monitor timeline and logout across devices. Two stale editors reproduced a duplicate transition. The fix checks the editor's original status before saving. Tests verified one winner, preservation of all prior events on recovery, and that logging out one session leaves the other signed in. All 18 backend tests and the two-tab browser workflow passed.
+4. **Frontend review.** Code0 identified repeated full-list downloads, hard-to-recover conflicts and inaccessible check details. The UI now loads pages on demand, keeps drafts during conflict review, and provides inline validation and keyboard-readable history. An Edge test with 120 incidents verified one initial list request, a second page only on demand and a search result beyond those pages. The same test checked two-tab recovery and all 60 monitor records at a 360px viewport.
 
 ## Known limitations
 
 Each account has one private workspace. Owner is a text label, not a permission system. No email verification, password reset or outbound notifications. Use one API instance for the demo. Set `MONITOR_ENABLED=false` to disable scheduling on other processes; this is not a distributed lock. Rate limits and in-flight checks are process-local. No probes run while the process sleeps. Demo state persists until changed. Removing a target pauses its checks and automatic recovery.
 
-The client still reads all summary pages for dashboard totals and search. It refreshes every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Larger deployments would benefit from incremental updates, server-side search and durable job scheduling.
+Overview and Services refresh every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Incident history uses manual refresh to avoid resetting a longer list while browsing. The weekly chart uses the browser's local day boundaries. The account-wide aggregates and literal substring search are intended for small workspaces; larger workloads may need precomputed metrics, a search index and durable job scheduling.
