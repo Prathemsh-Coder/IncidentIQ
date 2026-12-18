@@ -60,7 +60,7 @@ export function Metrics({ summary: s }: { summary: Overview }) {
       color: "red",
     },
     {
-      label: "Healthy services",
+      label: "No open incidents",
       value: s.healthy,
       unit: "/ " + s.total,
       icon: CircleCheck,
@@ -187,6 +187,16 @@ export function IncidentList({ revision, viewAll, open }: ListProps & Open) {
   );
 }
 
+function checkLabel(service: ServiceRow) {
+  if (!service.endpoint) return "Manual only";
+  const kind = service.endpoint === "demo" ? "Demo API" : "HTTPS";
+  const last = service.checks?.at(-1);
+  if (service.paused) return kind + " · paused";
+  if (!last) return kind + " · waiting for check";
+  if (Date.now() - Date.parse(last.at) > 150000)
+    return kind + " · stale result";
+  return kind + " · " + (last.code ? "HTTP " + last.code : "no response");
+}
 export function ServiceList({ revision, viewAll }: ListProps) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
@@ -199,7 +209,7 @@ export function ServiceList({ revision, viewAll }: ListProps) {
   return (
     <section className="panel services">
       <div className="heading">
-        <h2>Service health</h2>
+        <h2>Service incidents</h2>
         {viewAll && (
           <button className="link" onClick={viewAll}>
             Manage <ArrowRight size={15} />
@@ -213,10 +223,14 @@ export function ServiceList({ revision, viewAll }: ListProps) {
           <strong>
             {s.name}
             <small>
-              {s.active} active{s.endpoint ? " · monitored" : ""}
+              {checkLabel(s)} · {s.active} open
             </small>
           </strong>
-          <span className={s.health}>{s.health}</span>
+          <span
+            className={s.health === "Operational" ? "clearStatus" : s.health}
+          >
+            {s.health === "Operational" ? "None open" : s.health}
+          </span>
         </div>
       ))}
       {list.data?.length === 0 && (

@@ -30,10 +30,12 @@ export type Incident = {
 };
 export type IncidentSummary = Omit<Incident, "timeline">;
 export type ServiceRow = Service & {
+  paused: boolean;
   active: number;
   health: "Operational" | "Degraded" | "Outage";
 };
 export type MonitorConfig = {
+  scheduled: boolean;
   targets: string[];
   demoDown: boolean;
   monitors: Service[];

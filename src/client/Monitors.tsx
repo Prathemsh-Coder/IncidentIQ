@@ -6,7 +6,7 @@ import "./monitors.css";
 
 type Props = {
   services: Service[];
-  config: { demoDown: boolean; targets: string[] };
+  config: { demoDown: boolean; targets: string[]; scheduled: boolean };
   refresh: () => void;
   refreshing: boolean;
   add: () => void;
@@ -39,14 +39,27 @@ export function Monitors({
         <h2>
           <Activity size={18} /> Endpoint checks
         </h2>
-        <small>Every 60 seconds</small>
+        <small>
+          {!monitors.length
+            ? "Not configured"
+            : !config.scheduled
+              ? "Scheduler off here"
+              : monitors.some((m) => config.targets.includes(m.endpoint!))
+                ? "Every 60 seconds"
+                : "Paused"}
+        </small>
       </div>
       {!monitors.length && (
         <div className="monitor">
-          <h3>Try a live health check</h3>
+          <h3>
+            {config.targets.length > 1
+              ? "Monitor a deployed app"
+              : "No external apps connected"}
+          </h3>
           <p className="hint">
-            Add a service and choose the local demo API to test an outage
-            without affecting a real site.
+            {config.targets.length > 1
+              ? "Add a service, select its approved HTTPS URL and test the connection."
+              : "The local demo simulates an outage. Manual services are not checked automatically."}
           </p>
           <button className="link" onClick={add}>
             Set up a monitor →
@@ -57,13 +70,16 @@ export function Monitors({
         const last = checks.at(-1);
         const successes = checks.filter((c) => c.ok).length;
         const enabled = config.targets.includes(endpoint!);
+        const outdated = last && Date.now() - Date.parse(last.at) > 150000;
         const result = !enabled
           ? "Paused"
           : !last
             ? "Pending"
-            : last.ok
-              ? "Passing"
-              : "Failing";
+            : outdated
+              ? "Stale"
+              : last.ok
+                ? "Passing"
+                : "Failing";
         return (
           <div key={_id} className="monitor">
             <div className="monitorTop">
@@ -73,7 +89,11 @@ export function Monitors({
                   <span
                     className={
                       "badge " +
-                      (!enabled || !last ? "P3" : last.ok ? "green" : "red")
+                      (!enabled || !last || outdated
+                        ? "P3"
+                        : last.ok
+                          ? "green"
+                          : "red")
                     }
                   >
                     {result}
@@ -81,8 +101,8 @@ export function Monitors({
                 </h3>
                 <p className="hint">
                   {endpoint === "demo"
-                    ? "Local demo · /api/monitor/demo/health"
-                    : endpoint}
+                    ? "Simulation · Local demo API"
+                    : "External HTTPS · " + endpoint}
                 </p>
               </div>
               {last && (
@@ -91,7 +111,7 @@ export function Monitors({
                     {last.code ? "HTTP " + last.code : "No response"} ·{" "}
                     {last.ms} ms
                   </strong>
-                  <p className="hint">{dateTime(last.at)}</p>
+                  <p className="hint">Last check: {dateTime(last.at)}</p>
                 </div>
               )}
             </div>

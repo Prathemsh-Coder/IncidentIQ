@@ -5,8 +5,9 @@ import {
   type MonitorConfig,
   type Service,
   type Incident,
+  type Check,
 } from "../domain.ts";
-import { dateTime } from "./api.ts";
+import { dateTime, request } from "./api.ts";
 import { useResource } from "./useWorkspace.ts";
 import { Failure, Loading } from "./Lists.tsx";
 
@@ -75,6 +76,7 @@ export function TextField({
 }
 export function ServiceFields({ errors }: { errors: Errors }) {
   const config = useResource<MonitorConfig>("monitor");
+  const [selected, setSelected] = useState("");
   const available = config.data?.targets.filter(
     (t) => !config.data?.monitors.some((m) => m.endpoint === t),
   );
@@ -90,21 +92,85 @@ export function ServiceFields({ errors }: { errors: Errors }) {
       {config.error && <Failure {...config} />}
       <label>
         Health check
-        <select name="endpoint" disabled={!config.data}>
+        <select
+          name="endpoint"
+          value={selected}
+          onChange={(e) => setSelected(e.target.value)}
+          disabled={!config.data}
+        >
           <option value="">
             {config.busy ? "Loading endpoints…" : "Manual reporting only"}
           </option>
-          {available?.map((target) => (
-            <option key={target} value={target}>
-              {target === "demo" ? "Local demo API (test outages)" : target}
-            </option>
-          ))}
+          {available
+            ?.filter((t) => t !== "demo")
+            .map((target) => (
+              <option key={target} value={target}>
+                {target}
+              </option>
+            ))}
+          {available?.includes("demo") && (
+            <option value="demo">Local demo API (test outages)</option>
+          )}
         </select>
       </label>
-      <p className="hint">
-        Checks run every minute. Each endpoint can be attached to one service.
-      </p>
+      {!selected ? (
+        <p className="hint">
+          Manual only. No website is contacted. You report incidents yourself.
+        </p>
+      ) : selected === "demo" ? (
+        <p className="hint">
+          Simulation only. The built-in demo returns 200 or 503 without
+          contacting your deployed apps.
+        </p>
+      ) : (
+        <ConnectionTest key={selected} endpoint={selected} />
+      )}
+      {config.data && config.data.targets.length === 1 && (
+        <p className="hint">
+          No external endpoints configured. Add your HTTPS health URLs to
+          MONITOR_URLS on the server and restart it.
+        </p>
+      )}
     </>
+  );
+}
+function ConnectionTest({ endpoint }: { endpoint: string }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Check>();
+  const [error, setError] = useState("");
+  async function test() {
+    setBusy(true);
+    setError("");
+    setResult(undefined);
+    try {
+      setResult(await request<Check>("monitor/preview", { endpoint }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="connectionTest">
+      <p className="hint">
+        After saving, IncidentIQ sends a GET every minute. HTTP 2xx within 5
+        seconds passes.
+      </p>
+      <button type="button" className="link" disabled={busy} onClick={test}>
+        {busy ? "Testing…" : "Test connection"}
+      </button>
+      {result && (
+        <p role="status" className={result.ok ? "Operational" : "Outage"}>
+          {result.ok ? "Passed" : "Failed"} ·{" "}
+          {result.code ? "HTTP " + result.code : "No response"} · {result.ms} ms
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 export function ReportFields({

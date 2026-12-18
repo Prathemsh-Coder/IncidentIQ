@@ -188,6 +188,17 @@ test("endpoint setup rejects unapproved URLs and malformed operator settings", a
     .send({ name: "Other", endpoint: "http://localhost:1234" })
     .expect(400);
   await api.post("/api/monitor/demo").send({ down: true }).expect(404);
+  await request(app)
+    .post("/api/monitor/preview")
+    .send({ endpoint: "demo" })
+    .expect(401);
+  for (const endpoint of [
+    "demo",
+    "https://example.invalid/test",
+    "http://127.0.0.1/",
+  ]) {
+    await api.post("/api/monitor/preview").send({ endpoint }).expect(400);
+  }
 });
 
 test("real HTTP checks debounce outages, recover independently and bound history", async () => {
@@ -246,6 +257,11 @@ test("real HTTP checks debounce outages, recover independently and bound history
   const services = (await api.get("/api/services")).body;
   assert.ok(services.every((s: { checks?: unknown }) => !s.checks));
   const detailed = (await api.get("/api/services?checks=1")).body;
+  const health = (await api.get("/api/services?health=1").expect(200)).body;
+  const demo = health.find((s: { _id: string }) => s._id === monitored._id);
+  assert.equal(demo.checks.length, 1);
+  assert.equal(demo.checks[0].code, 200);
+  assert.equal(demo.health, "Degraded");
   assert.equal(
     detailed.find((s: { _id: string }) => s._id === monitored._id).checks
       .length,

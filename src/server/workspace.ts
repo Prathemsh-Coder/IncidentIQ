@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { priorities, stages } from "../domain.ts";
 import { Service, Incident } from "./models.ts";
+import { targets } from "./monitor.ts";
 
 export const workspace = Router();
 const page = z.object({
@@ -26,14 +27,18 @@ function sendPage(res: Response, rows: { _id: unknown }[], limit: number) {
 workspace.get("/services", async (req, res) => {
   const { after, limit } = page.parse(req.query);
   const accountId = new mongoose.Types.ObjectId(res.locals.accountId);
-  const rows = await Service.find({
+  const services = Service.find({
     accountId,
     ...(after ? { _id: { $lt: after } } : {}),
   })
     .sort({ _id: -1 })
     .limit(limit + 1)
-    .select(req.query.checks === "1" ? "name endpoint checks" : "name endpoint")
-    .lean();
+    .select(
+      req.query.checks === "1" ? "name endpoint checks" : "name endpoint",
+    );
+  if (req.query.health === "1" && req.query.checks !== "1")
+    services.slice("checks", -1);
+  const rows = await services.lean();
   if (req.query.health !== "1") return sendPage(res, rows, limit);
   const ids = rows.map((s) => s._id);
   const counts = await Incident.aggregate([
@@ -60,6 +65,7 @@ workspace.get("/services", async (req, res) => {
       const stats = byId.get(String(s._id));
       return {
         ...s,
+        paused: !!s.endpoint && !targets.includes(s.endpoint),
         active: stats?.active ?? 0,
         health: !stats
           ? "Operational"

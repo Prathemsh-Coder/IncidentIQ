@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
 import { randomBytes } from "node:crypto";
 import { Router, type RequestHandler } from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { Incident, Service } from "./models.ts";
 
@@ -218,8 +219,34 @@ monitor.get("/", async (req, res) => {
     )
     .lean();
   const demo = monitors.find((s) => s.endpoint === "demo");
-  res.json({ targets, demoDown: demo?.demoDown ?? false, monitors });
+  res.json({
+    targets,
+    demoDown: demo?.demoDown ?? false,
+    monitors,
+    scheduled: process.env.MONITOR_ENABLED !== "false",
+  });
 });
+// A diagnostic check must never count towards an outage or recovery.
+monitor.post(
+  "/preview",
+  rateLimit({
+    windowMs: 60000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many connection tests. Wait a minute and retry." },
+  }),
+  async (req, res) => {
+    const { endpoint } = z
+      .strictObject({ endpoint: z.string() })
+      .parse(req.body);
+    if (!approved.includes(endpoint))
+      return res
+        .status(400)
+        .json({ error: "Choose an approved HTTPS health endpoint." });
+    res.json(await probe(endpoint, 0, false));
+  },
+);
 monitor.post("/demo", async (req, res) => {
   const { down } = z.strictObject({ down: z.boolean() }).parse(req.body);
   const address = req.socket.address();

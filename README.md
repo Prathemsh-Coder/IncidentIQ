@@ -35,7 +35,19 @@ Choose **Create account**, enter an email and a unique password of 10–128 char
 
 The outage is simulated; the HTTP requests, timings and database writes are real. The [monitor](./src/server/monitor.ts) checks once a minute with a five-second deadline. Green bars indicate HTTP 2xx, red indicates a failure and grey means no sample. The percentage counts successful probes among the last 60 checks, including manual demo checks, not time-based uptime. A passing check and an open incident can coexist during recovery.
 
-**To monitor an endpoint you operate**, set `MONITOR_URLS` in `.env` to a comma-separated list of public HTTPS health URLs and restart. Pick a target when adding a service. Use a public IPv4 hostname, standard HTTPS port and a read-only path without credentials, tokens, query strings or fragments. The server checks the resolved address, pins it to the connection and does not follow redirects. Only the built-in demo endpoint supports fault injection.
+## Monitor your own apps
+
+Set `MONITOR_URLS` in `.env` to a comma-separated list of public, read-only health endpoints you operate, then restart the server. Example (replace both placeholders):
+
+```dotenv
+MONITOR_URLS=https://api.example.com/health,https://shop.example.com/healthz
+```
+
+In **Services → Add service**, enter a name, choose its HTTPS endpoint and click **Test connection**. The test reports HTTP status and latency without storing a sample or triggering incidents. Click **Add service** to start scheduled checks in your workspace. Repeat for each app. Allowlisting a URL alone does not start monitoring.
+
+Use a hostname with a public IPv4 address, standard HTTPS port, and no credentials, tokens, query strings or fragments. Configured URLs are visible to signed-in accounts on the same server. Each account has separate results. The server validates and pins the destination IP and does not follow redirects. An HTTP 2xx response within five seconds passes; the response body is not evaluated. Only the demo endpoint supports simulated outages.
+
+**Reading the results:** Manual services do not send requests. Demo checks use a simulated local endpoint. HTTPS checks reach the configured remote app. **None open** means no unresolved incidents, not proof of availability. The latest probe can fail before the third failure creates an incident. A result older than 150 seconds is marked stale.
 
 ## Manual incident walkthrough
 
@@ -61,6 +73,7 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 | GET /api/services | Paged service summaries; `health=1` adds active counts and health, `checks=1` includes check history |
 | POST /api/services | Add a named service with an optional approved endpoint |
 | GET /api/monitor | List approved targets, attached monitors and demo state. Use `checks=1` for probe history. |
+| POST /api/monitor/preview | Test one approved HTTPS endpoint without changing check history (10 requests/minute per IP) |
 | GET /api/monitor/demo/health | Internal demo target, requires a process-only key |
 | POST /api/monitor/demo | Set the demo state with a boolean `down` field and run one check |
 | GET /api/overview | Workspace totals and daily counts. Send `days` as eight comma-separated local midnight timestamps in milliseconds. |

@@ -71,6 +71,14 @@
 .service span {
   flex-shrink: 0;
 }
+.clearStatus {
+  color: var(--muted);
+}
+.connectionTest {
+  padding: 12px;
+  background: #f5f7fb;
+  border-radius: 8px;
+}
 .columns .service {
   padding-block: 8px;
 }

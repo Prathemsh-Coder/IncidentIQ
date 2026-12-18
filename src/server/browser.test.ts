@@ -140,7 +140,8 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
       await otherTab.close();
     }
   }
-  await expect(page.getByText("Operational")).toBeVisible();
+  await expect(page.getByText("None open", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Manual only · 0 open/)).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Incidents", exact: true }).click();
   await page.getByLabel("Search incidents").fill("orders");
@@ -156,9 +157,38 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await page.getByRole("button", { name: "Services", exact: true }).click();
   const serviceRequests: string[] = [];
   page.on("request", (r) => serviceRequests.push(new URL(r.url()).pathname));
+  await expect(page.getByText("Not configured")).toBeVisible();
+  // UI fixture only: never contact a third party during browser tests.
+  const endpoint = "https://example.invalid/health";
+  await page.route(
+    "**/api/monitor",
+    (route) =>
+      route.fulfill({
+        json: {
+          targets: ["demo", endpoint],
+          monitors: [],
+          scheduled: true,
+          demoDown: false,
+        },
+      }),
+    { times: 1 },
+  );
+  await page.route(
+    "**/api/monitor/preview",
+    (route) =>
+      route.fulfill({ json: { ok: true, ms: 42, code: 204, at: new Date() } }),
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "Set up a monitor" }).click();
   await dialog.getByLabel("Service name").fill("Billing");
+  await dialog.getByLabel("Health check").selectOption(endpoint);
+  await dialog.getByRole("button", { name: "Test connection" }).click();
+  await expect(dialog.getByText("Passed · HTTP 204 · 42 ms")).toBeVisible();
   await dialog.getByLabel("Health check").selectOption("demo");
+  await expect(dialog.getByText(/Simulation only/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Test connection" }),
+  ).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add service" }).click();
   const run = page.getByRole("button", { name: "Check now" });
   await run.click();
@@ -169,7 +199,8 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await expect(page.getByText("Outage", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Restore demo API" }).click();
   await run.click();
-  await expect(page.getByText("Operational", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("None open", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Simulation · Local demo API")).toBeVisible();
   await expect(page.getByText("3 of 6 passed", { exact: false })).toBeVisible();
   expect(serviceRequests).not.toContain("/api/incidents");
   expect(serviceRequests).not.toContain("/api/activity");
