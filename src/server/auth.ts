@@ -116,7 +116,10 @@ auth.post("/register", limit, async (req, res) => {
   } catch {
     res
       .status(503)
-      .json({ error: "Account created. Sign in again to finish setup." });
+      .json({
+        code: "SETUP_PENDING",
+        error: "Account created. Sign in again to finish setup.",
+      });
   }
 });
 auth.post("/login", limit, async (req, res) => {

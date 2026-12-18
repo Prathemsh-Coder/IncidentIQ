@@ -1,3 +1,4 @@
+import { workspace, withNames } from "./workspace.ts";
 import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { nextStage, priorities, stages } from "../domain.ts";
@@ -56,28 +57,7 @@ app.use("/api/auth", auth);
 app.use("/api", requireSession);
 app.get("/api/auth/me", (_req, res) => res.json({ email: res.locals.email }));
 app.use("/api/monitor", monitor);
-const pageSize = 100;
-function pageFilter(accountId: string, after: unknown) {
-  return {
-    accountId,
-    ...(after === undefined ? {} : { _id: { $lt: id.parse(after) } }),
-  };
-}
-function sendPage(res: express.Response, rows: { _id: unknown }[]) {
-  if (rows.length > pageSize)
-    res.set("X-Next-Cursor", String(rows[pageSize - 1]!._id));
-  res.json(rows.slice(0, pageSize));
-}
-app.get("/api/services", async (req, res) => {
-  const rows = await Service.find(
-    pageFilter(res.locals.accountId, req.query.after),
-  )
-    .sort({ _id: -1 })
-    .limit(pageSize + 1)
-    .select(req.query.checks === "1" ? "name endpoint checks" : "name endpoint")
-    .lean();
-  sendPage(res, rows);
-});
+app.use("/api", workspace);
 app.post("/api/services", async (req, res) => {
   const data = z
     .strictObject({
@@ -88,16 +68,6 @@ app.post("/api/services", async (req, res) => {
   res
     .status(201)
     .json(await Service.create({ ...data, accountId: res.locals.accountId }));
-});
-app.get("/api/incidents", async (req, res) => {
-  const rows = await Incident.find(
-    pageFilter(res.locals.accountId, req.query.after),
-  )
-    .sort({ _id: -1 })
-    .limit(pageSize + 1)
-    .select("-timeline -accountId")
-    .lean();
-  sendPage(res, rows);
 });
 app.get("/api/activity", async (_req, res) => {
   // No incident can contribute more than five events to the global top five.
@@ -124,7 +94,7 @@ app.get("/api/incidents/:id", async (req, res) => {
     .select("-accountId")
     .lean();
   if (!incident) return res.status(404).json({ error: "Incident not found." });
-  res.json(incident);
+  res.json((await withNames([incident], res.locals.accountId))[0]);
 });
 app.post("/api/incidents", async (req, res) => {
   const { note, ...fields } = report.parse(req.body);
@@ -159,12 +129,10 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
   // A second editor might submit an already completed transition. Without
   // its original status, that request would look like a same-status note.
   if (current.status !== expectedStatus)
-    return res
-      .status(409)
-      .json({
-        error:
-          "This incident changed. Reopen it to review the latest status before saving.",
-      });
+    return res.status(409).json({
+      code: "STALE_STATUS",
+      error: "This incident changed. Your draft is saved in this window.",
+    });
   if (
     current.status === "Resolved" ||
     (current.activeMonitor && status === "Resolved") ||
@@ -192,13 +160,26 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
     },
     { returnDocument: "after", runValidators: true },
   );
-  if (!saved)
-    return res.status(409).json({
-      error:
-        status === current.status
-          ? "Status changed or the 500-event note limit was reached. Refresh or advance the status."
-          : "Status changed. Refresh and retry.",
+  if (!saved) {
+    const changed = await Incident.exists({
+      _id,
+      accountId: res.locals.accountId,
+      status: { $ne: expectedStatus },
     });
+    if (changed)
+      return res
+        .status(409)
+        .json({
+          code: "STALE_STATUS",
+          error: "This incident changed. Your draft is saved in this window.",
+        });
+    return res
+      .status(409)
+      .json({
+        error:
+          "The 500-event note limit was reached. Status changes are still allowed.",
+      });
+  }
   res.json(saved);
 });
 app.use("/api", (_req, res) =>

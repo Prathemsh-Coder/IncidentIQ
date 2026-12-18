@@ -375,6 +375,33 @@ test("cursor pages return all 10,000 summaries exactly once even with identical 
     timeline: [{ status: "Reported", note: "detail only", at: createdAt }],
   }));
   await Incident.collection.insertMany(records);
+  const day = 86400000;
+  const boundaries = Array.from(
+    { length: 8 },
+    (_, i) => createdAt.getTime() + (i - 6) * day,
+  );
+  const totals = (
+    await client.get("/api/overview?days=" + boundaries.join(",")).expect(200)
+  ).body;
+  assert.equal(totals.active, 10000);
+  assert.equal(totals.healthy, 0);
+  assert.equal(totals.total, 1);
+  assert.equal(totals.days[6].count, 10000);
+  assert.equal(totals.mttr, null);
+  await client.get("/api/overview?days=1,1").expect(400);
+  await client.get("/api/incidents?limit=101").expect(400);
+  await client.get("/api/incidents?severity=P0").expect(200, []);
+  await client.get("/api/incidents?q=.%2A").expect(200, []);
+  const filtered = (
+    await client
+      .get("/api/incidents?q=test&status=Active&severity=P2&limit=5")
+      .expect(200)
+  ).body;
+  assert.equal(filtered.length, 5);
+  assert.deepEqual(filtered[0].serviceNames, ["Test"]);
+  const health = (await client.get("/api/services?health=1").expect(200)).body;
+  assert.equal(health[0].active, 10000);
+  assert.equal(health[0].health, "Degraded");
   const remaining = new Set(records.map((row) => String(row._id)));
   let cursor = "";
   do {

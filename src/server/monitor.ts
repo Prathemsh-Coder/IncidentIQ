@@ -206,14 +206,19 @@ export function startMonitoring(port: number) {
 }
 
 export const monitor = Router();
-monitor.get("/", async (_req, res) => {
-  const demo = await Service.findOne({
+monitor.get("/", async (req, res) => {
+  const monitors = await Service.find({
     accountId: res.locals.accountId,
-    endpoint: "demo",
+    endpoint: { $exists: true },
   })
-    .select("demoDown")
+    .select(
+      req.query.checks === "1"
+        ? "name endpoint demoDown checks"
+        : "name endpoint demoDown",
+    )
     .lean();
-  res.json({ targets, demoDown: demo?.demoDown ?? false });
+  const demo = monitors.find((s) => s.endpoint === "demo");
+  res.json({ targets, demoDown: demo?.demoDown ?? false, monitors });
 });
 monitor.post("/demo", async (req, res) => {
   const { down } = z.strictObject({ down: z.boolean() }).parse(req.body);

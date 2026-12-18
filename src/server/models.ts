@@ -53,7 +53,7 @@ const incidentSchema = new Schema(
   },
   { versionKey: false },
 );
-incidentSchema.index({ accountId: 1, _id: -1 });
+incidentSchema.index({ accountId: 1, createdAt: -1, _id: -1 });
 // Only automated incidents carry this key. Recovery releases it for the next outage.
 incidentSchema.index({ activeMonitor: 1 }, { unique: true, sparse: true });
 export const Service = mongoose.model(

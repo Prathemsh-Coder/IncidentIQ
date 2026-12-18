@@ -22,12 +22,31 @@ export type Incident = {
   activeMonitor?: string;
   severity: Priority;
   services: string[];
+  serviceNames?: string[];
   status: Stage;
   createdAt: string;
   resolvedAt?: string;
   timeline: { at: string; status: Stage; note: string }[];
 };
 export type IncidentSummary = Omit<Incident, "timeline">;
+export type ServiceRow = Service & {
+  active: number;
+  health: "Operational" | "Degraded" | "Outage";
+};
+export type MonitorConfig = {
+  targets: string[];
+  demoDown: boolean;
+  monitors: Service[];
+};
+export type Overview = {
+  total: number;
+  monitored: boolean;
+  healthy: number;
+  active: number;
+  critical: number;
+  mttr: number | null;
+  days: { date: string; count: number }[];
+};
 export type ActivityItem = Pick<Incident, "_id" | "title"> & {
   event: Incident["timeline"][number];
 };
