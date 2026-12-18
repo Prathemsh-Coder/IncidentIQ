@@ -51,7 +51,7 @@ export function Metrics({ summary: s }: { summary: Overview }) {
       label: "Active incidents",
       value: s.active,
       icon: RadioTower,
-      color: "blue",
+      color: "teal",
     },
     {
       label: "Critical incidents",

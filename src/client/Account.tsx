@@ -8,14 +8,15 @@ import {
 import {
   Activity,
   ArrowRight,
-  CheckCircle2,
-  RadioTower,
+  LockKeyhole,
+  Mail,
   ShieldCheck,
   Eye,
   EyeOff,
 } from "lucide-react";
 import { request, ApiError } from "./api.ts";
 import { FieldError, type Errors } from "./Fields.tsx";
+import { SignalArt } from "./SignalArt.tsx";
 import "./account.css";
 type User = { email: string };
 export function Account({
@@ -127,6 +128,7 @@ export function Account({
   return (
     <main className="access">
       <section className="accessStory">
+        <SignalArt />
         <div className="brand">
           <span>
             <Activity size={24} />
@@ -134,35 +136,16 @@ export function Account({
           IncidentIQ
         </div>
         <div className="storyBody">
-          <div className="kicker">
-            <RadioTower size={16} /> SERVICE MONITORING
-          </div>
+          <div className="kicker">Service monitoring</div>
           <h1>
             From first alert
             <br />
-            to recovery.
+            <span>to recovery.</span>
           </h1>
           <p>
-            Track outages, record what changed and verify that your services are
+            Monitor your services, track incidents and see when your apps are
             back online.
           </p>
-          <div className="storyExample">
-            <div>
-              <strong>Checkout API</strong>
-              <small>Example timeline</small>
-            </div>
-            <div className="signal" aria-hidden="true">
-              {Array.from({ length: 36 }, (_, i) => (
-                <i key={i} className={i >= 22 && i <= 24 ? "bad" : ""} />
-              ))}
-            </div>
-            <div>
-              <span>
-                <CheckCircle2 size={15} /> Recovered
-              </span>
-              <small>2 checks passed</small>
-            </div>
-          </div>
         </div>
         <span className="private">
           <ShieldCheck size={17} /> Private workspace for each account
@@ -185,27 +168,31 @@ export function Account({
                 : "Sign in to your incident workspace."}
             </p>
           </div>
-          <label>
-            Email address
-            <input
-              name="email"
-              aria-label="Email address"
-              aria-invalid={!!issues.email}
-              aria-describedby={issues.email ? "email-error" : undefined}
-              type="email"
-              required
-              maxLength={254}
-              autoComplete="email"
-              placeholder="you@example.com"
-            />
-            <FieldError name="email" message={issues.email} />
-          </label>
-          <label>
-            Password
-            <div className="password">
+          <div className="field">
+            <label htmlFor="email">Email address</label>
+            <div className="accessInput">
+              <Mail size={18} aria-hidden="true" />
               <input
+                id="email"
+                name="email"
+                aria-invalid={!!issues.email}
+                aria-describedby={issues.email ? "email-error" : undefined}
+                type="email"
+                required
+                maxLength={254}
+                autoComplete="email"
+                placeholder="you@example.com"
+              />
+            </div>
+            <FieldError name="email" message={issues.email} />
+          </div>
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <div className="accessInput">
+              <LockKeyhole size={18} aria-hidden="true" />
+              <input
+                id="password"
                 name="password"
-                aria-label="Password"
                 aria-invalid={!!issues.password}
                 aria-describedby={
                   issues.password ? "password-error" : undefined
@@ -228,7 +215,7 @@ export function Account({
               </button>
             </div>
             <FieldError name="password" message={issues.password} />
-          </label>
+          </div>
           {register && (
             <label className="samples">
               <input type="checkbox" name="samples" />
@@ -245,7 +232,7 @@ export function Account({
             <ArrowRight size={17} />
           </button>
           <div className="swap">
-            {register ? "Already registered?" : "New to IncidentIQ?"}{" "}
+            {register ? "Already have an account?" : "New to IncidentIQ?"}{" "}
             <button
               type="button"
               className="link"

@@ -1,28 +1,60 @@
 .access {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   min-height: 100dvh;
+  padding: 16px;
   background: white;
 }
 .accessStory {
+  --inset: clamp(44px, 5.2vw, 112px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 48px;
-  padding: clamp(30px, 5vw, 85px) clamp(40px, 7vw, 130px);
+  padding: clamp(38px, 6vh, 78px) var(--inset);
+  border-radius: 24px;
   background:
-    radial-gradient(ellipse at 120% 70%, #203b83, transparent 63%), #0d1931;
+    radial-gradient(ellipse 58% 44% at 84% 68%, #11604489, transparent),
+    radial-gradient(ellipse 68% 55% at 7% 110%, #0d4a32, transparent),
+    linear-gradient(145deg, #103e31, #092d24 46%, #04281e);
   color: white;
+}
+.accessStory::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-image: radial-gradient(circle, #affad033 0.85px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(transparent 25%, black 75%, transparent);
+}
+.signalArt {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  bottom: 3%;
+  width: 100%;
+  height: min(44%, 30vw);
+  z-index: -1;
 }
 .accessStory .brand {
   font-size: 24px;
+  font-weight: 640;
+}
+.accessStory .brand span {
+  width: 39px;
+  height: 39px;
+  color: #063f2a;
+  background: #92f3b6;
+  border-radius: 11px;
 }
 .storyBody {
-  max-width: 445px;
+  margin-top: auto;
+  padding: 52px 0 min(30vh, 420px);
 }
 .kicker,
 .private,
-.storyExample span,
 .accountBar,
 .samples {
   display: flex;
@@ -30,100 +62,118 @@
   gap: 9px;
 }
 .kicker {
-  color: #89dccc;
-  letter-spacing: 2px;
+  color: #9deab9;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
   font-weight: 600;
   font-size: 11px;
 }
+.kicker::before {
+  content: "";
+  width: 24px;
+  height: 1px;
+  background: currentColor;
+}
 .storyBody h1 {
-  font-size: clamp(42px, 4.8vw, 80px);
-  letter-spacing: -0.055em;
+  font-size: clamp(38px, 5vw, 92px);
+  letter-spacing: -0.061em;
   line-height: 1.06;
-  margin: 24px 0 20px;
+  margin: 21px 0;
+  font-weight: 580;
+}
+.storyBody h1 span {
+  color: #98efb8;
 }
 .storyBody p {
-  color: #c6d1ea;
-  font-size: 17px;
-  max-width: 365px;
+  color: #c2d9ce;
+  font-size: clamp(16px, 1.23vw, 20px);
+  line-height: 1.6;
+  max-width: 24em;
+  text-wrap: pretty;
 }
-.storyExample {
-  margin-top: 42px;
-  border: 1px solid #ffffff28;
-  background: #ffffff09;
-  padding: 22px 24px;
-  border-radius: 14px;
-}
-.storyExample > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.storyExample span {
-  color: #72e6c1;
-  font-size: 13px;
-}
-.storyExample small,
 .private {
-  color: #adc0e4;
+  margin-top: auto;
+  color: #c3dfd1;
   font-size: 13px;
-}
-.signal {
-  margin: 20px 0;
-  gap: 4px;
-}
-.signal i {
-  height: 36px;
-  border-radius: 2px;
-  background: #50c7ac;
-  flex: 1;
-}
-.signal .bad {
-  background: #ff847d;
 }
 .accessForm {
   display: grid;
   place-items: center;
-  padding: 28px;
+  padding: 32px;
 }
 .accessForm form {
   width: min(390px, 100%);
   padding: 0;
   gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .accessForm h2 {
-  font-size: 32px;
-  letter-spacing: -1.2px;
+  font-size: clamp(30px, 2.65vw, 40px);
+  letter-spacing: -0.05em;
+  font-weight: 650;
+  line-height: 1.2;
 }
 .accessForm p:not(.error),
 .swap {
   color: var(--muted);
-  margin: 5px 0 8px;
   font-size: 15px;
 }
-.accessForm input:not([type="checkbox"]) {
-  padding: 14px;
+.accessForm p:not(.error) {
+  margin: 9px 0 12px;
 }
-.accessForm .password input {
-  padding-right: 48px;
+.accessForm .field {
+  gap: 8px;
+}
+.accessForm label {
+  font-size: 14px;
+  font-weight: 550;
+}
+.accessInput {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.accessInput > svg {
+  position: absolute;
+  left: 16px;
+  color: #71857c;
+  pointer-events: none;
+}
+.accessInput:focus-within > svg {
+  color: var(--accent);
+}
+.accessInput input {
+  border-radius: 10px;
+  min-height: 50px;
+  padding: 12px 12px 12px 46px;
+  font-size: 15px;
+}
+.accessInput input[type="password"],
+.accessInput input[type="text"] {
+  padding-right: 44px;
+}
+.accessInput button {
+  position: absolute;
+  right: 5px;
+  padding: 11px;
+  color: var(--muted);
 }
 .accessForm .primary {
+  min-height: 50px;
+  margin-top: 5px;
   padding: 14px;
-}
-.password {
-  position: relative;
-}
-.password button {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  right: 8px;
-  color: var(--muted);
+  font-size: 15px;
+  gap: 10px;
+  border-radius: 10px;
 }
 .swap {
   text-align: center;
+  font-size: 14px;
 }
 .swap button {
-  font-size: 14px;
+  font-size: inherit;
+  font-weight: 600;
+  padding: 4px 2px;
 }
 .accountBar {
   margin-left: auto;
@@ -142,7 +192,7 @@
 }
 @media (max-width: 900px) {
   .accessStory {
-    padding: 36px;
+    --inset: 32px;
   }
   .accountBar span {
     display: none;
@@ -151,23 +201,39 @@
     gap: 3%;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .access {
     display: block;
+    padding: 10px;
   }
   .accessStory {
-    padding: 23px 7%;
+    padding: 25px 6%;
+    border-radius: 18px;
+    min-height: clamp(122px, 20svh, 176px);
+    justify-content: center;
+  }
+  .accessStory .brand {
+    font-size: 22px;
+  }
+  .signalArt {
+    width: 96%;
+    left: 12%;
+    bottom: -18%;
+    height: 107%;
+    mask-image: linear-gradient(to right, transparent 36%, black 68%);
   }
   .storyBody,
   .private {
     display: none;
   }
   .accessForm {
-    padding: 45px 7%;
+    padding: clamp(32px, 7vh, 66px) 5% 36px;
   }
-  .accessForm h2 {
-    font-size: 28px;
+  .accessInput input {
+    font-size: 16px;
   }
+}
+@media (max-width: 680px) {
   .accountBar {
     order: -1;
   }

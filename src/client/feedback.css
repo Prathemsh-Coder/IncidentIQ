@@ -22,8 +22,8 @@
   border-color: #c93145;
 }
 .review {
-  background: #ecf4ff;
-  color: #224592;
+  background: #e7f7ed;
+  color: #155438;
   border-radius: 8px;
   padding: 12px;
 }
@@ -33,7 +33,7 @@
   gap: 15px;
 }
 .skeleton i {
-  background: #e9eef6;
+  background: #e8efea;
   border-radius: 5px;
   height: 16px;
 }
@@ -52,7 +52,7 @@
 }
 .filters.compact {
   padding: 11px 21px;
-  background: #fafbfe;
+  background: #fafcfb;
 }
 .filters select {
   font-size: 13px;
@@ -76,7 +76,7 @@
 }
 .connectionTest {
   padding: 12px;
-  background: #f5f7fb;
+  background: var(--surface);
   border-radius: 8px;
 }
 .columns .service {
@@ -124,7 +124,7 @@
 .checkDetails th {
   position: sticky;
   top: 0;
-  background: #f3f6fb;
+  background: #f2f7f4;
 }
 .checkDetails td,
 .checkDetails th {

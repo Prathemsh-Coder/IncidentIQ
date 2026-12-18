@@ -21,9 +21,9 @@ Open http://127.0.0.1:5173. The first launch downloads the MongoDB server binary
 
 ## Create a workspace
 
-Choose **Create account**, enter an email and a unique password of 10–128 characters, and optionally select **Include fictional services and incidents**. Leave it unchecked for an empty workspace. The sign-in illustration is an example, not a live check. The dashboard uses records from the signed-in account, including the seven-day chart grouped by local calendar day.
+Choose **Create account**, enter an email and a unique password of 10–128 characters, and optionally select **Include fictional services and incidents**. Leave it unchecked for an empty workspace. The dashboard uses records from the signed-in account, including the seven-day chart grouped by local calendar day.
 
-![Sign-in screen with an illustrative recovery timeline](./docs/sign-in.png)
+![IncidentIQ sign-in screen](./docs/sign-in.png)
 
 ## Demo: trigger and recover from an outage
 

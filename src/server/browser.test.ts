@@ -32,12 +32,23 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto("http://127.0.0.1:" + address.port);
-  if (process.env.CAPTURE_DEMO === "1") {
-    await page.setViewportSize({ width: 1360, height: 820 });
-    await page.getByRole("heading", { name: "Welcome back" }).waitFor();
-    await page.screenshot({ path: "docs/sign-in.png", fullPage: true });
-    await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 768, 1360]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
   }
+  if (process.env.CAPTURE_DEMO === "1") {
+    await page.screenshot({ path: "docs/sign-in.png", fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const secret = page.getByLabel("Password", { exact: true });
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(secret).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(secret).toHaveAttribute("type", "password");
   const dialog = page.getByRole("dialog");
   const email = "reviewer@example.test";
   const password = "temporary-test-user";
@@ -257,6 +268,7 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await expect(page.getByText("Billing")).toHaveCount(0);
   if (process.env.CAPTURE_DEMO === "1") {
     await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.mouse.move(0, 0);
     await page.screenshot({ path: "docs/overview.png", fullPage: true });
   }
   for (const width of [360, 390, 700, 1024]) {

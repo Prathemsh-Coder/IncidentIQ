@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter";
 import { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
