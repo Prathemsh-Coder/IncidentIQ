@@ -15,7 +15,7 @@ npm run dev
 
 Open http://127.0.0.1:5173. The first launch downloads the MongoDB server binary (about 882 MB on Windows in testing). Wait for the API to report readiness and refresh if necessary. No API key, Atlas account, MCP, Docker or separate MongoDB installation is required.
 
-- **Local default:** a real MongoDB process runs on loopback. WiredTiger persists data in the Git-ignored `.data/` directory.
+- **Local default:** a real MongoDB process runs on loopback. WiredTiger persists data in the Git-ignored `.data/` directory. Local writes wait for MongoDB's journal so a restart immediately after saving preserves the change.
 - **Existing MongoDB or Atlas:** set `MONGODB_URI` in a local `.env`. Follow the [Atlas setup and connection check](./docs/atlas.md). Restart the API after changing databases. Accounts and records are not copied between databases.
 - **Built preview:** stop development with Ctrl+C, run `npm run build`, then `npm start`. Open http://127.0.0.1:4100. Run only one app instance per local data directory. The default API port is 4100.
 
@@ -98,7 +98,7 @@ If registration reports that the account was created but setup failed, sign in w
 
 ## Verification
 
-- `npm test`: Node test runner + Supertest with disposable MongoDB databases. Covers sessions, logout, account isolation, optional samples, validation, transition rules, overlapping incidents, probe history limits, outage deduplication and recovery.
+- `npm test`: Node test runner + Supertest with disposable MongoDB databases. Covers sessions, logout, account isolation, optional samples, validation, transition rules, overlapping incidents, probe history limits, outage deduplication and recovery. The [restart test](./src/server/restart.test.ts) stops local MongoDB immediately after recovery and reopens the same temporary database to verify the resolution and timeline.
 - `npm run build`: TypeScript checks and Vite production build.
 - `npx playwright install chromium` then `npm run test:browser`: builds the app and exercises reporting, resolution and search at a mobile viewport using an isolated server and database. Alternatively, in PowerShell set `$env:BROWSER_CHANNEL="msedge"` to use installed Microsoft Edge.
 

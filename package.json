@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web \"npm run api\" \"vite\"",
     "api": "node --env-file-if-exists=.env src/server/index.ts",
-    "test": "node --test src/server/app.test.ts src/server/auth.test.ts",
+    "test": "node --test src/server/app.test.ts src/server/auth.test.ts src/server/restart.test.ts",
     "build": "tsc --noEmit && vite build",
     "start": "npm run api",
     "test:browser": "npm run build && node --test src/server/browser.test.ts",
