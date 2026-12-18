@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { app } from "./app.ts";
 import { stages } from "../domain.ts";
+import { Incident, Service } from "./models.ts";
 
 test("report, advance, resolve, reload and search from a mobile browser", async (t) => {
   const db = await MongoMemoryServer.create();
@@ -40,19 +41,66 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   const email = "reviewer@example.test";
   const password = "temporary-test-user";
   await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+  await expect(page.getByText("Use 10 to 128 characters.")).toBeVisible();
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.route("**/api/auth/register", (route) => route.abort(), {
+    times: 1,
+  });
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Cannot reach the server",
+  );
+  await page.route(
+    "**/api/auth/register",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          code: "SETUP_PENDING",
+          error: "Account created. Sign in again to finish setup.",
+        },
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Sign in again to finish setup",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("button", { name: "Add service" }).click();
   await dialog.getByLabel("Service name").fill("Orders");
   await dialog.getByRole("button", { name: "Add service" }).click();
   await page.getByRole("button", { name: "Report incident" }).click();
+  await dialog.getByRole("button", { name: "Report incident" }).click();
+  await expect(dialog.locator('[aria-invalid="true"]')).toHaveCount(4);
+  await dialog.getByLabel("Title").fill("a".repeat(121));
+  await dialog.getByRole("button", { name: "Report incident" }).click();
+  await expect(
+    dialog.getByText("Use no more than 120 characters."),
+  ).toBeVisible();
   await dialog.getByLabel("Title").fill("Order timeout");
   await dialog.getByLabel("Owner").fill("Sam");
   await dialog.getByLabel("Orders").check();
   await dialog.getByLabel("Description").fill("Confirmation timed out");
-  await dialog.getByRole("button", { name: "Report incident" }).click();
+  let reportWrites = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/incidents")
+      reportWrites++;
+  });
+  await dialog.locator("form").evaluate((form) => {
+    const editor = form as HTMLFormElement;
+    editor.requestSubmit();
+    editor.requestSubmit();
+  });
   await expect(page.getByText("Degraded")).toBeVisible();
+  expect(reportWrites).toBe(1);
   const row = page.locator(".incident").filter({ hasText: "Order timeout" });
   const otherTab = await context.newPage();
   otherTab.setDefaultTimeout(5000);
@@ -80,6 +128,15 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
       await expect(stale.getByLabel("Update", { exact: true })).toHaveValue(
         "Stale submission",
       );
+      await stale
+        .getByRole("button", { name: "Review latest incident" })
+        .click();
+      await expect(stale.getByText("Moving to Investigating")).toBeVisible();
+      await expect(stale.getByLabel("Update", { exact: true })).toHaveValue(
+        "Stale submission",
+      );
+      await expect(stale.getByLabel("Status")).toHaveValue("Investigating");
+      await expect(stale.getByText(/Draft preserved/)).toBeVisible();
       await otherTab.close();
     }
   }
@@ -97,6 +154,8 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Services", exact: true }).click();
+  const serviceRequests: string[] = [];
+  page.on("request", (r) => serviceRequests.push(new URL(r.url()).pathname));
   await page.getByRole("button", { name: "Set up a monitor" }).click();
   await dialog.getByLabel("Service name").fill("Billing");
   await dialog.getByLabel("Health check").selectOption("demo");
@@ -112,10 +171,39 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await run.click();
   await expect(page.getByText("Operational", { exact: true })).toHaveCount(2);
   await expect(page.getByText("3 of 6 passed", { exact: false })).toBeVisible();
+  expect(serviceRequests).not.toContain("/api/incidents");
+  expect(serviceRequests).not.toContain("/api/activity");
   if (process.env.CAPTURE_DEMO === "1") {
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.screenshot({ path: "docs/monitor.png", fullPage: true });
   }
+  await Service.updateOne(
+    { name: "Billing" },
+    {
+      $set: {
+        checks: Array.from({ length: 60 }, (_, i) => ({
+          at: new Date(Date.now() - (59 - i) * 60000),
+          ms: i + 1,
+          ok: true,
+          code: 200,
+        })),
+      },
+    },
+  );
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.getByRole("button", { name: "Refresh data" }).click();
+  const history = page.getByText("Inspect check history (60)");
+  await history.press("Enter");
+  await expect(page.locator(".checkDetails tbody tr")).toHaveCount(60);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".checkDetails tbody tr").first()).toBeFocused();
+  await expect(
+    page.locator(".checkDetails tbody tr").first(),
+  ).toHaveAccessibleName(/passed, HTTP 200, 60 milliseconds/);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
   await page.getByRole("button", { name: "Incidents", exact: true }).click();
   const recovery = page
     .locator(".incident")
@@ -145,4 +233,86 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
   }
+  const bars = page.locator('.bars [role="listitem"]');
+  await bars.first().focus();
+  for (let i = 0; i < 7; i++) {
+    await expect(bars.nth(i)).toBeFocused();
+    await expect(bars.nth(i)).toHaveAccessibleName(/incidents? opened/);
+    await page.keyboard.press("Tab");
+  }
+  await page.getByLabel("Severity filter").selectOption("P0");
+  await expect(page.locator(".incident")).toHaveCount(1);
+  await expect(page.locator(".incident b")).toHaveText("P0");
+  const checkout = await Service.findOne({ name: "Checkout API" }).orFail();
+  await Incident.collection.insertMany(
+    Array.from({ length: 110 }, (_, index) => ({
+      title: "Additional report " + index,
+      accountId: checkout.accountId,
+      owner: "Demo",
+      status: "Reported",
+      services: [checkout._id],
+      severity: "P3",
+      createdAt: new Date(Date.now() + index),
+      timeline: [{ at: new Date(), note: "Example", status: "Reported" }],
+    })),
+  );
+  const pages: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/incidents") pages.push(r.url());
+  });
+  await page.getByRole("button", { name: "Incidents", exact: true }).click();
+  await expect(page.locator(".incident")).toHaveCount(25);
+  expect(pages).toHaveLength(1);
+  await page.getByRole("button", { name: "Load more incidents" }).click();
+  await expect(page.locator(".incident")).toHaveCount(50);
+  expect(pages).toHaveLength(2);
+  expect(pages[1]).toContain("after=");
+  await page.getByLabel("Search incidents").fill("Card authorizations");
+  await expect(page.locator(".incident")).toHaveCount(1);
+  await expect(page.locator(".incident")).toContainText("Card authorizations");
+  await page.getByRole("button", { name: "Overview" }).click();
+  await expect(
+    page.locator(".stats article").first().locator("strong"),
+  ).toHaveText("113");
+  await expect(page.locator(".incident")).toHaveCount(5);
+  // Hold the first refresh until a newer result has rendered.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const delayed = page.waitForRequest("**/api/overview?*");
+  await page.route(
+    "**/api/overview?*",
+    async (route) => {
+      await gate;
+      await route
+        .fulfill({
+          json: {
+            total: 0,
+            healthy: 0,
+            active: 900,
+            critical: 0,
+            mttr: null,
+            days: [],
+          },
+        })
+        .catch(() => {});
+    },
+    { times: 1 },
+  );
+  const reload = page.getByRole("button", { name: "Refresh data" });
+  await reload.click();
+  const oldRequest = await delayed;
+  const canceled = page.waitForEvent("requestfailed", {
+    predicate: (r) => r === oldRequest,
+    timeout: 5000,
+  });
+  const latest = page.waitForResponse("**/api/overview?*");
+  await reload.click();
+  await latest;
+  await canceled;
+  release();
+  await expect(
+    page.locator(".stats article").first().locator("strong"),
+  ).toHaveText("113");
 });

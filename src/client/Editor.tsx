@@ -1,41 +1,95 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
+import type { Incident } from "../domain.ts";
+import { ApiError, request } from "./api.ts";
 import {
-  priorities,
-  nextStage,
-  type Service,
-  type Incident,
-} from "../domain.ts";
-import { dateTime, names, request } from "./api.ts";
+  ServiceFields,
+  ReportFields,
+  UpdateFields,
+  TextField,
+  type Errors,
+} from "./Fields.tsx";
 
 export type EditorMode = "service" | "report" | Incident;
-export function Editor({
-  mode,
-  services,
-  targets,
-  close,
-  refresh,
-}: {
+type Props = {
   mode: EditorMode;
-  services: Service[];
-  targets: string[];
   close: () => void;
   refresh: () => void;
-}) {
+  addService: () => void;
+};
+function validate(fields: FormData, mode: EditorMode) {
+  const errors: Errors = {};
+  function check(name: string, label: string, min: number, max: number) {
+    const text = String(fields.get(name) ?? "");
+    if (!text.trim()) errors[name] = "Enter " + label + ".";
+    else if (text.trim().length < min)
+      errors[name] = "Use at least " + min + " characters.";
+    else if (text.length > max)
+      errors[name] = "Use no more than " + max + " characters.";
+  }
+  if (mode === "service") check("name", "a service name", 2, 60);
+  else
+    check("note", mode === "report" ? "a description" : "an update", 1, 1000);
+  if (mode === "report") {
+    check("title", "a title", 3, 120);
+    check("owner", "an owner", 1, 60);
+    const count = fields.getAll("services").length;
+    if (count < 1 || count > 25)
+      errors.services = "Select 1 to 25 affected services.";
+  }
+  return errors;
+}
+
+export function Editor({ mode, close, refresh, addService }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const locked = useRef(false);
+  const [incident, setIncident] = useState(
+    typeof mode === "object" ? mode : null,
+  );
   const [error, setError] = useState("");
+  const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
-  const incident = typeof mode === "object" ? mode : null;
-  const next = incident && nextStage(incident.status);
+  const [conflict, setConflict] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const resolved = incident?.status === "Resolved";
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  async function review() {
+    if (!incident || locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    try {
+      const latest = await request<Incident>("incidents/" + incident._id);
+      setIncident(latest);
+      setError("");
+      setConflict(false);
+      setReviewed(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (locked.current || conflict || resolved) return;
     const fields = new FormData(event.currentTarget);
-    const data = Object.fromEntries(fields);
+    const issues = validate(fields, mode);
+    setErrors(issues);
     setError("");
+    const first = Object.keys(issues)[0];
+    if (first) {
+      event.currentTarget
+        .querySelector<HTMLElement>('[name="' + first + '"]')
+        ?.focus();
+      return;
+    }
+    locked.current = true;
     setSaving(true);
+    setReviewed(false);
+    const data = Object.fromEntries(fields);
     try {
       if (mode === "service") {
         if (!data.endpoint) delete data.endpoint;
@@ -45,172 +99,105 @@ export function Editor({
           ...data,
           expectedStatus: incident.status,
         });
-      else {
-        const ids = fields.getAll("services");
-        if (!ids.length)
-          throw new Error("Select at least one affected service.");
-        await request("incidents", { ...data, services: ids });
-      }
+      else
+        await request("incidents", {
+          ...data,
+          services: fields.getAll("services"),
+        });
       close();
       refresh();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "STALE_STATUS") setConflict(true);
       setError((e as Error).message);
+    } finally {
+      locked.current = false;
       setSaving(false);
     }
   }
   return (
-    <dialog ref={dialog} aria-labelledby="dialog-heading" onCancel={close}>
+    <dialog
+      ref={dialog}
+      aria-labelledby="dialog-heading"
+      onCancel={(e) => {
+        if (locked.current) e.preventDefault();
+        else close();
+      }}
+    >
       <div className="heading">
         <h2 id="dialog-heading">
           {incident?.title ??
             (mode === "service" ? "Add service" : "Report incident")}
         </h2>
-        <button aria-label="Close" onClick={close}>
+        <button aria-label="Close" disabled={saving} onClick={close}>
           <X size={18} />
         </button>
       </div>
-      <form onSubmit={submit}>
+      <form
+        onSubmit={submit}
+        noValidate
+        onChange={(e) => {
+          const name = e.target.name;
+          if (errors[name]) setErrors({ ...errors, [name]: "" });
+        }}
+      >
         {mode === "service" ? (
-          <>
-            <label>
-              Service name
-              <input
-                name="name"
-                required
-                minLength={2}
-                maxLength={60}
-                placeholder="e.g. Billing API"
-              />
-            </label>
-            <label>
-              Health check
-              <select name="endpoint">
-                <option value="">Manual reporting only</option>
-                {targets
-                  .filter(
-                    (target) => !services.some((s) => s.endpoint === target),
-                  )
-                  .map((target) => (
-                    <option key={target} value={target}>
-                      {target === "demo"
-                        ? "Local demo API (test outages)"
-                        : target}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <p className="hint">
-              Checks run every minute. Each endpoint can be attached to one
-              service. Configure approved HTTPS endpoints in MONITOR_URLS.
-            </p>
-          </>
+          <ServiceFields errors={errors} />
         ) : incident ? (
-          <>
-            <p>
-              <b className={incident.severity}>{incident.severity}</b>{" "}
-              {names(incident.services, services)} · {incident.owner}
-            </p>
-            <h3>Timeline</h3>
-            <ol>
-              {incident.timeline.map((event, i) => (
-                <li key={i}>
-                  <strong>{event.status}</strong>{" "}
-                  <small>{dateTime(event.at)}</small>
-                  <p>{event.note}</p>
-                </li>
-              ))}
-            </ol>
-            {next && (
-              <label>
-                Status
-                <select name="status" defaultValue={incident.status}>
-                  <option value={incident.status}>
-                    {incident.status} — add a note
-                  </option>
-                  {!(incident.activeMonitor && next === "Resolved") && (
-                    <option value={next}>Move to {next}</option>
-                  )}
-                </select>
-              </label>
-            )}
-            {incident.activeMonitor && (
-              <p className="hint">
-                The monitor resolves this incident after two consecutive
-                successful checks.
-              </p>
-            )}
-          </>
+          <UpdateFields incident={incident} />
         ) : (
-          <>
-            <label>
-              Title
-              <input
-                name="title"
-                required
-                minLength={3}
-                maxLength={120}
-                placeholder="What is happening?"
-              />
-            </label>
-            <div className="pair">
-              <label>
-                Severity
-                <select name="severity" defaultValue="P2">
-                  {priorities.map((p, i) => (
-                    <option key={p} value={p}>
-                      {p} · {["Critical", "High", "Medium", "Low"][i]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Owner
-                <input
-                  name="owner"
-                  placeholder="Responder name"
-                  required
-                  maxLength={60}
-                />
-              </label>
-            </div>
-            <fieldset>
-              <legend>Affected services</legend>
-              {services.map((s) => (
-                <label key={s._id}>
-                  <input type="checkbox" name="services" value={s._id} />
-                  {s.name}
-                </label>
-              ))}
-            </fieldset>
-          </>
+          <ReportFields
+            errors={errors}
+            addService={() => {
+              setErrors({});
+              setError("");
+              addService();
+            }}
+          />
         )}
-        {mode !== "service" && incident?.status !== "Resolved" && (
-          <label>
-            {incident ? "Update" : "Description"}
-            <textarea
-              name="note"
-              required
-              maxLength={1000}
-              rows={3}
-              placeholder={incident ? "What changed?" : "Describe the impact…"}
-            />
-          </label>
+        {mode !== "service" && (!resolved || reviewed) && (
+          <TextField
+            name="note"
+            readOnly={resolved}
+            label={incident ? "Update" : "Description"}
+            max={1000}
+            placeholder={incident ? "What changed?" : "Describe the impact…"}
+            error={errors.note}
+          />
+        )}
+        {reviewed && (
+          <p className="review" role="status">
+            Latest status: {incident?.status}.{" "}
+            {resolved
+              ? "This incident is closed. Copy your draft before leaving."
+              : "Draft preserved. Review the timeline and choose how to save your update."}
+          </p>
         )}
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        {incident?.status !== "Resolved" && (
-          <button className="primary" disabled={saving}>
-            {saving
-              ? "Saving…"
-              : incident
-                ? "Save update"
-                : mode === "service"
-                  ? "Add service"
-                  : "Report incident"}
+        {conflict ? (
+          <button
+            type="button"
+            disabled={saving}
+            className="primary"
+            onClick={review}
+          >
+            {saving ? "Loading…" : "Review latest incident"}
           </button>
+        ) : (
+          !resolved && (
+            <button className="primary" disabled={saving}>
+              {saving
+                ? "Saving…"
+                : incident
+                  ? "Save update"
+                  : mode === "service"
+                    ? "Add service"
+                    : "Report incident"}
+            </button>
+          )
         )}
       </form>
     </dialog>

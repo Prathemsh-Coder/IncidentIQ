@@ -1,4 +1,10 @@
-import { useState, useEffect, type FormEvent, type ReactNode } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   Activity,
   ArrowRight,
@@ -8,7 +14,8 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { request } from "./api.ts";
+import { request, ApiError } from "./api.ts";
+import { FieldError, type Errors } from "./Fields.tsx";
 import "./account.css";
 type User = { email: string };
 export function Account({
@@ -21,6 +28,8 @@ export function Account({
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [issues, setIssues] = useState<Errors>({});
+  const locked = useRef(false);
   useEffect(() => {
     const expire = () => {
       setUser(null);
@@ -60,8 +69,26 @@ export function Account({
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (locked.current) return;
     const data = new FormData(e.currentTarget);
     setError("");
+    const email = String(data.get("email") ?? "").trim();
+    const password = String(data.get("password") ?? "");
+    const errors: Errors = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+      errors.email = "Enter a valid email address.";
+    if (password.length < 10 || password.length > 128)
+      errors.password = "Use 10 to 128 characters.";
+    setIssues(errors);
+    if (errors.email || errors.password) {
+      e.currentTarget
+        .querySelector<HTMLInputElement>(
+          errors.email ? "[name=email]" : "[name=password]",
+        )
+        ?.focus();
+      return;
+    }
+    locked.current = true;
     setBusy(true);
     try {
       const account = await request<User>(
@@ -74,8 +101,13 @@ export function Account({
       );
       changeSession(account);
     } catch (e) {
+      if (e instanceof ApiError && e.code === "SETUP_PENDING") {
+        setRegister(false);
+        setShow(false);
+      }
       setError((e as Error).message);
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   }
@@ -137,7 +169,14 @@ export function Account({
         </span>
       </section>
       <section className="accessForm">
-        <form onSubmit={submit}>
+        <form
+          onSubmit={submit}
+          noValidate
+          onChange={(e) => {
+            const key = e.target.name;
+            if (issues[key]) setIssues({ ...issues, [key]: "" });
+          }}
+        >
           <div>
             <h2>{register ? "Create your account" : "Welcome back"}</h2>
             <p>
@@ -150,18 +189,27 @@ export function Account({
             Email address
             <input
               name="email"
+              aria-label="Email address"
+              aria-invalid={!!issues.email}
+              aria-describedby={issues.email ? "email-error" : undefined}
               type="email"
               required
               maxLength={254}
               autoComplete="email"
               placeholder="you@example.com"
             />
+            <FieldError name="email" message={issues.email} />
           </label>
           <label>
             Password
             <div className="password">
               <input
                 name="password"
+                aria-label="Password"
+                aria-invalid={!!issues.password}
+                aria-describedby={
+                  issues.password ? "password-error" : undefined
+                }
                 type={show ? "text" : "password"}
                 minLength={10}
                 maxLength={128}
@@ -179,6 +227,7 @@ export function Account({
                 {show ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+            <FieldError name="password" message={issues.password} />
           </label>
           {register && (
             <label className="samples">
@@ -203,6 +252,7 @@ export function Account({
               disabled={busy}
               onClick={() => {
                 setError("");
+                setIssues({});
                 setRegister(!register);
                 setShow(false);
               }}

@@ -7,10 +7,17 @@ import "./monitors.css";
 type Props = {
   services: Service[];
   config: { demoDown: boolean; targets: string[] };
-  refresh: () => Promise<void>;
+  refresh: () => void;
+  refreshing: boolean;
   add: () => void;
 };
-export function Monitors({ services, config, refresh, add }: Props) {
+export function Monitors({
+  services,
+  config,
+  refresh,
+  refreshing,
+  add,
+}: Props) {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const monitors = services.filter((s) => s.endpoint);
@@ -19,7 +26,7 @@ export function Monitors({ services, config, refresh, add }: Props) {
     setError("");
     try {
       await request("monitor/demo", { down });
-      await refresh();
+      refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -88,7 +95,7 @@ export function Monitors({ services, config, refresh, add }: Props) {
                 </div>
               )}
             </div>
-            <div className="history" aria-label="Last 60 check results">
+            <div className="history" aria-hidden="true">
               {Array.from({ length: 60 }, (_, i) => {
                 const sample = checks[checks.length - 60 + i];
                 return (
@@ -122,17 +129,68 @@ export function Monitors({ services, config, refresh, add }: Props) {
               </span>
               <span>Latest →</span>
             </div>
+            {!!checks.length && (
+              <details className="checkDetails">
+                <summary>Inspect check history ({checks.length})</summary>
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={name + " check history"}
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Result</th>
+                        <th>HTTP</th>
+                        <th>Latency</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {checks
+                        .slice()
+                        .reverse()
+                        .map((c, index) => (
+                          <tr
+                            key={index}
+                            tabIndex={0}
+                            aria-label={
+                              new Date(c.at).toLocaleString() +
+                              ", " +
+                              (c.ok ? "passed" : "failed") +
+                              ", " +
+                              (c.code ? "HTTP " + c.code : "no response") +
+                              ", " +
+                              c.ms +
+                              " milliseconds"
+                            }
+                          >
+                            <td>
+                              <time dateTime={c.at}>
+                                {new Date(c.at).toLocaleTimeString("en-GB")}
+                              </time>
+                            </td>
+                            <td>{c.ok ? "Pass" : "Fail"}</td>
+                            <td>{c.code || "—"}</td>
+                            <td>{c.ms} ms</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            )}
             {endpoint === "demo" && (
               <div className="demoControls">
                 <button
-                  disabled={checking}
+                  disabled={checking || refreshing}
                   onClick={() => check(!config.demoDown)}
                 >
                   {config.demoDown ? "Restore demo API" : "Simulate outage"}
                 </button>
                 <button
                   className="link"
-                  disabled={checking}
+                  disabled={checking || refreshing}
                   onClick={() => check(config.demoDown)}
                 >
                   <RefreshCw size={14} /> Check now
