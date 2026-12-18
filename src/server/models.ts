@@ -7,6 +7,7 @@ const serviceSchema = new Schema(
     demoDown: Boolean,
     name: { type: String, required: true, trim: true, maxlength: 60 },
     endpoint: String,
+    registeredEndpoint: Boolean,
     checks: {
       type: [
         new Schema(

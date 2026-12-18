@@ -1,6 +1,6 @@
 # IncidentIQ
 
-A MERN incident tracker for teams handling service outages. Monitor approved HTTP endpoints, investigate failures and see which services still need attention after a recovery.
+A MERN incident tracker for teams handling service outages. Monitor public HTTPS endpoints, investigate failures and see which services still need attention after a recovery.
 
 ![IncidentIQ overview showing sample incidents, service health and activity](./docs/overview.png)
 
@@ -37,21 +37,22 @@ The outage is simulated; the HTTP requests, timings and database writes are real
 
 ## Monitor your own apps
 
-Set `MONITOR_URLS` in `.env` to a comma-separated list of public, read-only health endpoints you operate, then restart the server. Example (replace both placeholders):
+1. Open **Services → Add service** and enter a service name.
+2. Keep **Website or API URL** selected. Paste a public, read-only HTTPS health URL you manage, such as `https://api.example.com/health`.
+3. Choose **Test connection** to see the HTTP status and latency. This optional preview leaves check history and incidents untouched.
+4. Choose **Add service**. The first sample appears after the next scheduled check. Repeat for each app without changing server settings or restarting.
 
-```dotenv
-MONITOR_URLS=https://api.example.com/health,https://shop.example.com/healthz
-```
+![Register a health endpoint from the Add service dialog](./docs/add-service.png)
 
-In **Services → Add service**, enter a name, choose its HTTPS endpoint and click **Test connection**. The test reports HTTP status and latency without storing a sample or triggering incidents. Click **Add service** to start scheduled checks in your workspace. Repeat for each app. Allowlisting a URL alone does not start monitoring.
+Each workspace stores its own URLs and results. Use a public IPv4 hostname and the standard HTTPS port. Omit credentials, tokens, query strings and fragments. The server checks DNS on each probe, pins the destination IP and ignores redirects. It accepts HTTP 2xx within five seconds and ignores the response body. Only the local demo supports simulated outages.
 
-Use a hostname with a public IPv4 address, standard HTTPS port, and no credentials, tokens, query strings or fragments. Configured URLs are visible to signed-in accounts on the same server. Each account has separate results. The server validates and pins the destination IP and does not follow redirects. An HTTP 2xx response within five seconds passes; the response body is not evaluated. Only the demo endpoint supports simulated outages.
+Operators can optionally set `MONITOR_URLS` to a comma-separated list of suggestions visible to all signed-in users. Keep older monitors in this list if they were created before direct URL registration. Removing a suggestion pauses those legacy monitors. New registrations run independently of this list.
 
 **Reading the results:** Manual services do not send requests. Demo checks use a simulated local endpoint. HTTPS checks reach the configured remote app. **None open** means no unresolved incidents, not proof of availability. The latest probe can fail before the third failure creates an incident. A result older than 150 seconds is marked stale.
 
 ## Manual incident walkthrough
 
-1. In **Services**, add a service called Billing. Go to **Overview** and report a P0 incident for Billing. The service now shows **Outage**.
+1. In **Services**, add a service called Billing and choose **Manual reporting only**. Go to **Overview** and report a P0 incident for Billing. The service now shows **Outage**.
 2. Report a P2 incident for the same service. Open the P0 incident and record each step: Reported → Investigating → Identified → Monitoring → Resolved. Save a note at each step. You can also add a note without moving forward.
 3. Billing now shows **Degraded**, not **Operational**: the P2 is still open. Resolve it to restore normal status. Search for Billing under **Incidents** and filter by **Resolved** to inspect the timeline.
 
@@ -71,9 +72,9 @@ Account data lives in `accounts`, `sessions`, `workspaceServices` and `workspace
 | POST /api/auth/logout | Revoke the session; send an empty JSON object |
 | GET /healthz | Database connection readiness, 200 or 503 |
 | GET /api/services | Paged service summaries; `health=1` adds active counts and health, `checks=1` includes check history |
-| POST /api/services | Add a named service with an optional approved endpoint |
-| GET /api/monitor | List approved targets, attached monitors and demo state. Use `checks=1` for probe history. |
-| POST /api/monitor/preview | Test one approved HTTPS endpoint without changing check history (10 requests/minute per IP) |
+| POST /api/services | Add a manual service, demo or public HTTPS monitor (20 requests/minute per IP) |
+| GET /api/monitor | List presets, the current account's monitors and demo state. Use `checks=1` for probe history. |
+| POST /api/monitor/preview | Test one public HTTPS endpoint without changing check history (10 requests/minute per IP) |
 | GET /api/monitor/demo/health | Internal demo target, requires a process-only key |
 | POST /api/monitor/demo | Set the demo state with a boolean `down` field and run one check |
 | GET /api/overview | Workspace totals and daily counts. Send `days` as eight comma-separated local midnight timestamps in milliseconds. |
@@ -112,6 +113,6 @@ Codex assisted with scaffolding, implementation, testing and documentation. The 
 
 ## Known limitations
 
-Each account has one private workspace. Owner is a text label, not a permission system. No email verification, password reset or outbound notifications. Use one API instance for the demo. Set `MONITOR_ENABLED=false` to disable scheduling on other processes; this is not a distributed lock. Rate limits and in-flight checks are process-local. No probes run while the process sleeps. Demo state persists until changed. Removing a target pauses its checks and automatic recovery.
+Each account has one private workspace. Owner is a text label, not a permission system. No email verification, password reset or outbound notifications. Use one API instance for the demo. Set `MONITOR_ENABLED=false` to disable scheduling on other processes; this is not a distributed lock. Rate limits and in-flight checks are process-local. No probes run while the process sleeps. Demo state persists until changed. The app checks that destinations are public but does not verify domain ownership. Only monitor endpoints you have permission to check.
 
 Overview and Services refresh every 15 seconds when a monitor is configured, the tab is visible and no editor is open. Incident history uses manual refresh to avoid resetting a longer list while browsing. The weekly chart uses the browser's local day boundaries. The account-wide aggregates and literal substring search are intended for small workspaces; larger workloads may need precomputed metrics, a search index and durable job scheduling.

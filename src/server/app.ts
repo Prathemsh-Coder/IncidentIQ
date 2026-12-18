@@ -6,7 +6,9 @@ import { Incident, Service } from "./models.ts";
 import helmet from "helmet";
 import mongoose from "mongoose";
 import { auth, requireSession } from "./auth.ts";
-import { monitor, targets, demoHealth } from "./monitor.ts";
+import { monitor, demoHealth } from "./monitor.ts";
+import { externalEndpoint } from "./destination.ts";
+import { rateLimit } from "express-rate-limit";
 import { createDrain } from "./drain.ts";
 
 const id = z
@@ -58,17 +60,37 @@ app.use("/api", requireSession);
 app.get("/api/auth/me", (_req, res) => res.json({ email: res.locals.email }));
 app.use("/api/monitor", monitor);
 app.use("/api", workspace);
-app.post("/api/services", async (req, res) => {
-  const data = z
-    .strictObject({
-      name: z.string().trim().min(2).max(60),
-      endpoint: z.enum(targets).optional(),
-    })
-    .parse(req.body);
-  res
-    .status(201)
-    .json(await Service.create({ ...data, accountId: res.locals.accountId }));
-});
+app.post(
+  "/api/services",
+  rateLimit({
+    windowMs: 60000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many service requests. Wait a minute and retry." },
+  }),
+  async (req, res) => {
+    const { name, endpoint } = z
+      .strictObject({
+        name: z.string().trim().min(2).max(60),
+        endpoint: z.string().optional(),
+      })
+      .parse(req.body);
+    const target =
+      endpoint === undefined || endpoint === "demo"
+        ? { endpoint }
+        : {
+            endpoint: (await externalEndpoint.parseAsync(endpoint)).url.href,
+            registeredEndpoint: true,
+          };
+    const service = await Service.create({
+      name,
+      accountId: res.locals.accountId,
+      ...target,
+    });
+    res.status(201).json(service);
+  },
+);
 app.get("/api/activity", async (_req, res) => {
   // No incident can contribute more than five events to the global top five.
   res.json(
@@ -167,18 +189,14 @@ app.post("/api/incidents/:id/updates", async (req, res) => {
       status: { $ne: expectedStatus },
     });
     if (changed)
-      return res
-        .status(409)
-        .json({
-          code: "STALE_STATUS",
-          error: "This incident changed. Your draft is saved in this window.",
-        });
-    return res
-      .status(409)
-      .json({
-        error:
-          "The 500-event note limit was reached. Status changes are still allowed.",
+      return res.status(409).json({
+        code: "STALE_STATUS",
+        error: "This incident changed. Your draft is saved in this window.",
       });
+    return res.status(409).json({
+      error:
+        "The 500-event note limit was reached. Status changes are still allowed.",
+    });
   }
   res.json(saved);
 });

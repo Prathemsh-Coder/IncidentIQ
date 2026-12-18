@@ -7,7 +7,9 @@ import { app, drain } from "./app.ts";
 import { once, EventEmitter } from "node:events";
 import { Service, Incident } from "./models.ts";
 import { serviceHealth, stages } from "../domain.ts";
-import { approvedURLs, startMonitoring } from "./monitor.ts";
+import dns from "node:dns/promises";
+import { publicIPv4 } from "./destination.ts";
+import { approvedURLs, checkEndpoint, startMonitoring } from "./monitor.ts";
 
 let db: MongoMemoryServer;
 let service: string;
@@ -171,12 +173,19 @@ test("competing transitions have one winner; stale retries are not notes", async
   }
 });
 
-test("endpoint setup rejects unapproved URLs and malformed operator settings", async () => {
+test("endpoint setup rejects unsafe URLs and malformed operator settings", async () => {
   for (const url of [
     "http://localhost",
     "https://127.0.0.1/",
     "https://user:pass@example.com/",
     "https://example.com/?secret=key",
+    "https://example.com/health#secret",
+    "https://example.com:8443/status",
+    "https://[::1]/",
+    "https://localhost/",
+    "https://printer.lan/health",
+    "https://router.home/",
+    "https://example.onion/",
   ]) {
     assert.throws(() => approvedURLs(url));
   }
@@ -199,6 +208,69 @@ test("endpoint setup rejects unapproved URLs and malformed operator settings", a
   ]) {
     await api.post("/api/monitor/preview").send({ endpoint }).expect(400);
   }
+});
+
+test("user endpoints are scoped, canonicalized and revalidated on every check", async (t) => {
+  for (const address of [
+    "127.0.0.1",
+    "10.0.0.1",
+    "169.254.169.254",
+    "168.63.129.16",
+    "192.168.0.1",
+    "100.64.0.1",
+    "::1",
+  ])
+    assert.equal(publicIPv4(address), false);
+  const client = request.agent(app);
+  await client
+    .post("/api/auth/register")
+    .send({ ...credentials, email: "monitor@example.test" })
+    .expect(200);
+  // Isolate DNS from the network. No valid external request is sent in this test.
+  const records = [{ address: "1.1.1.1", family: 4 }];
+  t.mock.method(dns, "lookup", async () => records);
+  const endpoint = "https://health.example.com/status";
+  const { body } = await client
+    .post("/api/services")
+    .send({ name: "Health", endpoint: "https://Health.example.com:443/status" })
+    .expect(201);
+  t.after(async () => {
+    await Service.deleteOne({ _id: body._id });
+  });
+  assert.equal(body.endpoint, endpoint);
+  assert.equal(body.checks, undefined);
+  assert.equal(
+    (await client.get("/api/services?health=1").expect(200)).body[0].paused,
+    false,
+  );
+  assert.ok(
+    (await client.get("/api/monitor").expect(200)).body.targets.includes(
+      endpoint,
+    ),
+  );
+  assert.ok(
+    !(await api.get("/api/monitor").expect(200)).body.targets.includes(
+      endpoint,
+    ),
+  );
+  await client
+    .post("/api/services")
+    .send({ name: "Duplicate", endpoint })
+    .expect(409);
+  await client
+    .post("/api/services")
+    .send({ name: "Invalid", registeredEndpoint: true })
+    .expect(400);
+  records.push({ address: "127.0.0.1", family: 4 });
+  await client.post("/api/monitor/preview").send({ endpoint }).expect(400);
+  await client
+    .post("/api/services")
+    .send({ name: "Private", endpoint: endpoint + "/other" })
+    .expect(400);
+  const check = await checkEndpoint(body._id, 0);
+  assert.equal(check?.code, 0);
+  assert.equal(check?.ok, false);
+  assert.equal((await Service.findById(body._id).orFail()).checks?.length, 1);
 });
 
 test("real HTTP checks debounce outages, recover independently and bound history", async () => {

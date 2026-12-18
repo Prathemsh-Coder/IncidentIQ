@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { endpointHint, normalizeEndpoint } from "../endpoint.ts";
 import { X } from "lucide-react";
 import type { Incident } from "../domain.ts";
 import { ApiError, request } from "./api.ts";
@@ -27,8 +28,12 @@ function validate(fields: FormData, mode: EditorMode) {
     else if (text.length > max)
       errors[name] = "Use no more than " + max + " characters.";
   }
-  if (mode === "service") check("name", "a service name", 2, 60);
-  else
+  if (mode === "service") {
+    check("name", "a service name", 2, 60);
+    const endpoint = fields.get("endpoint");
+    if (endpoint !== null && !normalizeEndpoint(String(endpoint)))
+      errors.endpoint = endpointHint;
+  } else
     check("note", mode === "report" ? "a description" : "an update", 1, 1000);
   if (mode === "report") {
     check("title", "a title", 3, 120);
@@ -92,8 +97,10 @@ export function Editor({ mode, close, refresh, addService }: Props) {
     const data = Object.fromEntries(fields);
     try {
       if (mode === "service") {
-        if (!data.endpoint) delete data.endpoint;
-        await request("services", data);
+        await request("services", {
+          name: data.name,
+          endpoint: data.demo ? "demo" : data.endpoint,
+        });
       } else if (incident)
         await request("incidents/" + incident._id + "/updates", {
           ...data,

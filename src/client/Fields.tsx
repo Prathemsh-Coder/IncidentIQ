@@ -1,3 +1,4 @@
+import { endpointHint, normalizeEndpoint } from "../endpoint.ts";
 import { useState } from "react";
 import {
   priorities,
@@ -76,10 +77,19 @@ export function TextField({
 }
 export function ServiceFields({ errors }: { errors: Errors }) {
   const config = useResource<MonitorConfig>("monitor");
-  const [selected, setSelected] = useState("");
-  const available = config.data?.targets.filter(
-    (t) => !config.data?.monitors.some((m) => m.endpoint === t),
-  );
+  const [selected, setSelected] = useState("url");
+  const [input, setInput] = useState("");
+  const endpoint = normalizeEndpoint(input);
+  const attached = new Set(config.data?.monitors.map((m) => m.endpoint));
+  const duplicate = endpoint && attached.has(endpoint);
+  const error = duplicate
+    ? "This endpoint already has a monitor."
+    : endpoint
+      ? undefined
+      : input.trim()
+        ? endpointHint
+        : errors.endpoint;
+  const available = config.data?.targets.filter((t) => !attached.has(t));
   return (
     <>
       <TextField
@@ -92,44 +102,64 @@ export function ServiceFields({ errors }: { errors: Errors }) {
       {config.error && <Failure {...config} />}
       <label>
         Health check
-        <select
-          name="endpoint"
-          value={selected}
-          onChange={(e) => setSelected(e.target.value)}
-          disabled={!config.data}
-        >
-          <option value="">
-            {config.busy ? "Loading endpoints…" : "Manual reporting only"}
-          </option>
-          {available
-            ?.filter((t) => t !== "demo")
-            .map((target) => (
-              <option key={target} value={target}>
-                {target}
-              </option>
-            ))}
+        <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+          <option value="url">Website or API URL</option>
+          <option value="manual">Manual reporting only</option>
           {available?.includes("demo") && (
             <option value="demo">Local demo API (test outages)</option>
           )}
         </select>
       </label>
-      {!selected ? (
+      {selected === "manual" ? (
         <p className="hint">
           Manual only. No website is contacted. You report incidents yourself.
         </p>
       ) : selected === "demo" ? (
         <p className="hint">
+          <input type="hidden" name="demo" value="true" />
           Simulation only. The built-in demo returns 200 or 503 without
           contacting your deployed apps.
         </p>
       ) : (
-        <ConnectionTest key={selected} endpoint={selected} />
-      )}
-      {config.data && config.data.targets.length === 1 && (
-        <p className="hint">
-          No external endpoints configured. Add your HTTPS health URLs to
-          MONITOR_URLS on the server and restart it.
-        </p>
+        <>
+          <div className="field">
+            <label htmlFor="endpoint">Health endpoint URL</label>
+            <input
+              id="endpoint"
+              name="endpoint"
+              type="url"
+              inputMode="url"
+              spellCheck={false}
+              required
+              autoComplete="off"
+              maxLength={2048}
+              placeholder="https://api.example.com/health"
+              list="presets"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              aria-invalid={!!error}
+              aria-describedby={
+                error ? "endpoint-error endpoint-help" : "endpoint-help"
+              }
+            />
+            <datalist id="presets">
+              {available
+                ?.filter((t) => t !== "demo")
+                .map((t) => (
+                  <option key={t} value={t} />
+                ))}
+            </datalist>
+            <FieldError name="endpoint" message={error} />
+            <small id="endpoint-help">
+              Use a public HTTPS endpoint you manage. Leave out secrets and
+              query strings.
+            </small>
+          </div>
+          <ConnectionTest
+            key={input}
+            endpoint={duplicate ? "" : (endpoint ?? "")}
+          />
+        </>
       )}
     </>
   );
@@ -156,7 +186,12 @@ function ConnectionTest({ endpoint }: { endpoint: string }) {
         After saving, IncidentIQ sends a GET every minute. HTTP 2xx within 5
         seconds passes.
       </p>
-      <button type="button" className="link" disabled={busy} onClick={test}>
+      <button
+        type="button"
+        className="link"
+        disabled={busy || !endpoint}
+        onClick={test}
+      >
         {busy ? "Testing…" : "Test connection"}
       </button>
       {result && (

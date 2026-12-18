@@ -1,7 +1,6 @@
-import { lookup } from "node:dns/promises";
+import { normalizeEndpoint, endpointHint } from "../endpoint.ts";
+import { destination, externalEndpoint } from "./destination.ts";
 import { get } from "node:https";
-import { isIP } from "node:net";
-import ipaddr from "ipaddr.js";
 import { randomBytes } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -16,40 +15,36 @@ export function approvedURLs(raw: string) {
         .map((s) => s.trim())
         .filter(Boolean)
         .map((value) => {
-          const url = new URL(value);
-          if (
-            url.protocol !== "https:" ||
-            url.username ||
-            url.password ||
-            url.search ||
-            url.hash ||
-            url.port ||
-            isIP(url.hostname) ||
-            url.hostname.includes(":")
-          )
-            throw new Error(
-              "MONITOR_URLS requires public HTTPS hostnames without credentials, query, fragment or custom port.",
-            );
-          return url.href;
+          const endpoint = normalizeEndpoint(value);
+          if (!endpoint) throw new Error("MONITOR_URLS: " + endpointHint);
+          return endpoint;
         }),
     ),
   ];
 }
-const approved = approvedURLs(process.env.MONITOR_URLS ?? "");
-export const targets = ["demo", ...approved];
+const targets = ["demo", ...approvedURLs(process.env.MONITOR_URLS ?? "")];
+export function monitorEnabled(service: {
+  endpoint?: string | null;
+  registeredEndpoint?: boolean | null;
+}) {
+  return (
+    !!service.endpoint &&
+    (service.registeredEndpoint === true || targets.includes(service.endpoint))
+  );
+}
 const localKey = randomBytes(32).toString("hex");
 export const demoHealth: RequestHandler = (req, res) => {
   if (req.get("x-demo-key") !== localKey) return res.sendStatus(404);
   res.sendStatus(req.get("x-demo-down") === "true" ? 503 : 200);
 };
 
+type Destination = Awaited<ReturnType<typeof destination>>;
+
 // Pin the validated address for this request. Keep the original hostname for TLS.
-async function publicStatus(endpoint: string, signal: AbortSignal) {
-  if (!approved.includes(endpoint)) throw new Error("Unapproved endpoint");
-  const url = new URL(endpoint);
-  const { address } = await lookup(url.hostname, { family: 4 });
-  if (ipaddr.parse(address).range() !== "unicast")
-    throw new Error("Non-public address");
+async function publicStatus(
+  { url, address }: Destination,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   return new Promise<number>((resolve, reject) => {
     const request = get(
@@ -69,9 +64,15 @@ async function publicStatus(endpoint: string, signal: AbortSignal) {
   });
 }
 
-async function probe(endpoint: string, port: number, down: boolean) {
-  const start = performance.now();
-  const signal = AbortSignal.timeout(5000);
+async function probe(
+  endpoint: string | Destination,
+  port: number,
+  down: boolean,
+  start = performance.now(),
+) {
+  // A preview has already resolved DNS. Include that time in the same budget.
+  const remaining = 5000 - (performance.now() - start);
+  const signal = AbortSignal.timeout(Math.max(0, Math.ceil(remaining)));
   let code = 0;
   try {
     if (endpoint === "demo") {
@@ -86,14 +87,9 @@ async function probe(endpoint: string, port: number, down: boolean) {
       code = response.status;
       await response.body?.cancel();
     } else {
-      code = await Promise.race([
-        publicStatus(endpoint, signal),
-        new Promise<never>((_, reject) =>
-          signal.addEventListener("abort", () => reject(signal.reason), {
-            once: true,
-          }),
-        ),
-      ]);
+      const target =
+        typeof endpoint === "string" ? await destination(endpoint) : endpoint;
+      if (remaining > 0) code = await publicStatus(target, signal);
     }
   } catch {
     /* Code 0 denotes no HTTP response, including timeout or DNS failure. */
@@ -112,9 +108,9 @@ export async function checkEndpoint(id: string, port: number, down?: boolean) {
   running.add(id);
   try {
     const service = await Service.findById(id).select(
-      "name accountId endpoint demoDown",
+      "name accountId endpoint demoDown registeredEndpoint",
     );
-    if (!service?.endpoint || !targets.includes(service.endpoint)) return;
+    if (!service?.endpoint || !monitorEnabled(service)) return;
     const { endpoint, accountId } = service;
     const check = await probe(
       endpoint,
@@ -179,7 +175,9 @@ export function startMonitoring(port: number) {
   let stopping = false;
   let active: Promise<void> | undefined;
   const tick = async () => {
-    const enabled = Service.find({ endpoint: { $in: targets } })
+    const enabled = Service.find({
+      $or: [{ endpoint: { $in: targets } }, { registeredEndpoint: true }],
+    })
       .select("_id")
       .cursor();
     for await (const service of enabled) {
@@ -214,13 +212,18 @@ monitor.get("/", async (req, res) => {
   })
     .select(
       req.query.checks === "1"
-        ? "name endpoint demoDown checks"
-        : "name endpoint demoDown",
+        ? "name endpoint demoDown registeredEndpoint checks"
+        : "name endpoint demoDown registeredEndpoint",
     )
     .lean();
   const demo = monitors.find((s) => s.endpoint === "demo");
   res.json({
-    targets,
+    targets: [
+      ...new Set([
+        ...targets,
+        ...monitors.filter(monitorEnabled).map((m) => m.endpoint!),
+      ]),
+    ],
     demoDown: demo?.demoDown ?? false,
     monitors,
     scheduled: process.env.MONITOR_ENABLED !== "false",
@@ -237,14 +240,11 @@ monitor.post(
     message: { error: "Too many connection tests. Wait a minute and retry." },
   }),
   async (req, res) => {
-    const { endpoint } = z
-      .strictObject({ endpoint: z.string() })
-      .parse(req.body);
-    if (!approved.includes(endpoint))
-      return res
-        .status(400)
-        .json({ error: "Choose an approved HTTPS health endpoint." });
-    res.json(await probe(endpoint, 0, false));
+    const start = performance.now();
+    const { endpoint } = await z
+      .strictObject({ endpoint: externalEndpoint })
+      .parseAsync(req.body);
+    res.json(await probe(endpoint, 0, false, start));
   },
 );
 monitor.post("/demo", async (req, res) => {

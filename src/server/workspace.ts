@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { priorities, stages } from "../domain.ts";
 import { Service, Incident } from "./models.ts";
-import { targets } from "./monitor.ts";
+import { monitorEnabled } from "./monitor.ts";
 
 export const workspace = Router();
 const page = z.object({
@@ -38,6 +38,7 @@ workspace.get("/services", async (req, res) => {
     );
   if (req.query.health === "1" && req.query.checks !== "1")
     services.slice("checks", -1);
+  if (req.query.health === "1") services.select("registeredEndpoint");
   const rows = await services.lean();
   if (req.query.health !== "1") return sendPage(res, rows, limit);
   const ids = rows.map((s) => s._id);
@@ -65,7 +66,7 @@ workspace.get("/services", async (req, res) => {
       const stats = byId.get(String(s._id));
       return {
         ...s,
-        paused: !!s.endpoint && !targets.includes(s.endpoint),
+        paused: !!s.endpoint && !monitorEnabled(s),
         active: stats?.active ?? 0,
         health: !stats
           ? "Operational"

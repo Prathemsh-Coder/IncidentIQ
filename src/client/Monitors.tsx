@@ -51,15 +51,10 @@ export function Monitors({
       </div>
       {!monitors.length && (
         <div className="monitor">
-          <h3>
-            {config.targets.length > 1
-              ? "Monitor a deployed app"
-              : "No external apps connected"}
-          </h3>
+          <h3>Monitor a deployed app</h3>
           <p className="hint">
-            {config.targets.length > 1
-              ? "Add a service, select its approved HTTPS URL and test the connection."
-              : "The local demo simulates an outage. Manual services are not checked automatically."}
+            Add your app's public HTTPS health URL or use the local demo to
+            simulate an outage.
           </p>
           <button className="link" onClick={add}>
             Set up a monitor →

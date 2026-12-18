@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import dns from "node:dns/promises";
 import { once } from "node:events";
 import { chromium, expect } from "@playwright/test";
 import mongoose from "mongoose";
@@ -76,6 +77,7 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("button", { name: "Add service" }).click();
   await dialog.getByLabel("Service name").fill("Orders");
+  await dialog.getByLabel("Health check").selectOption("manual");
   await dialog.getByRole("button", { name: "Add service" }).click();
   await page.getByRole("button", { name: "Report incident" }).click();
   await dialog.getByRole("button", { name: "Report incident" }).click();
@@ -159,20 +161,7 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   page.on("request", (r) => serviceRequests.push(new URL(r.url()).pathname));
   await expect(page.getByText("Not configured")).toBeVisible();
   // UI fixture only: never contact a third party during browser tests.
-  const endpoint = "https://example.invalid/health";
-  await page.route(
-    "**/api/monitor",
-    (route) =>
-      route.fulfill({
-        json: {
-          targets: ["demo", endpoint],
-          monitors: [],
-          scheduled: true,
-          demoDown: false,
-        },
-      }),
-    { times: 1 },
-  );
+  const endpoint = "https://example.com/health";
   await page.route(
     "**/api/monitor/preview",
     (route) =>
@@ -181,7 +170,19 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   );
   await page.getByRole("button", { name: "Set up a monitor" }).click();
   await dialog.getByLabel("Service name").fill("Billing");
-  await dialog.getByLabel("Health check").selectOption(endpoint);
+  const url = dialog.getByLabel("Health endpoint URL");
+  await url.fill("demo");
+  await dialog.getByRole("button", { name: "Add service" }).click();
+  await expect(dialog.getByText(/Use a public HTTPS URL/)).toBeVisible();
+  await url.fill("https://localhost/health");
+  await expect(
+    dialog.getByRole("button", { name: "Test connection" }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Add service" }).click();
+  await expect(dialog.getByText(/Use a public HTTPS URL/)).toBeVisible();
+  await url.fill(endpoint);
+  if (process.env.CAPTURE_ENDPOINT === "1")
+    await dialog.screenshot({ path: "docs/add-service.png" });
   await dialog.getByRole("button", { name: "Test connection" }).click();
   await expect(dialog.getByText("Passed · HTTP 204 · 42 ms")).toBeVisible();
   await dialog.getByLabel("Health check").selectOption("demo");
@@ -346,4 +347,31 @@ test("report, advance, resolve, reload and search from a mobile browser", async 
   await expect(
     page.locator(".stats article").first().locator("strong"),
   ).toHaveText("113");
+
+  // Exercise the real save route without depending on a public DNS resolver.
+  // This isolated Express instance does not run the background scheduler.
+  t.mock.method(dns, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  const add = page.getByRole("button", { name: "Add service", exact: true });
+  await add.click();
+  await dialog.getByLabel("Service name").fill("Example health");
+  await url.fill(endpoint);
+  await dialog.getByRole("button", { name: "Add service" }).click();
+  await expect(dialog).toHaveCount(0);
+  const saved = await Service.findOne({ endpoint }).orFail();
+  expect(saved.registeredEndpoint).toBe(true);
+  expect(saved.checks).toBeUndefined();
+  await page.reload();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
+  await expect(
+    page.getByText("External HTTPS", { exact: false }),
+  ).toContainText(endpoint);
+  await add.click();
+  await url.fill(endpoint);
+  await expect(
+    dialog.getByText("This endpoint already has a monitor."),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Test connection" }),
+  ).toBeDisabled();
 });
