@@ -30,14 +30,31 @@ if (!uri || !isAtlas(uri)) {
     try {
       if (!(await collection.findOne({ _id }))) throw new Error("Read failed");
     } finally {
-      await collection.deleteOne({ _id });
+      const cleanup = await collection.deleteOne({ _id });
+      if (cleanup.deletedCount !== 1) throw new Error("Cleanup failed");
     }
     console.log("Atlas passed: ping, write, read and cleanup on incidentiq.");
-  } catch {
-    console.error(
-      "Atlas check failed. Verify database user permissions, password encoding, DNS and the network access list.",
-    );
-    process.exitCode = 1;
+  } catch (error) {
+    // Never print the driver error or URI: they can contain credentials.
+    const code = (error as { code?: number })?.code;
+    const message = error instanceof Error ? error.message : "";
+    if (code === 18 || /bad auth|authentication failed/i.test(message)) {
+      console.error("Atlas rejected the database username or password.");
+      process.exitCode = 2;
+    } else if (
+      code === 13 ||
+      /not authorized|not allowed to do action/i.test(message)
+    ) {
+      console.error(
+        "Atlas denied access. Check the readWrite role on incidentiq.",
+      );
+      process.exitCode = 3;
+    } else {
+      console.error(
+        "Atlas check failed. Check cluster availability, DNS and the IP access list.",
+      );
+      process.exitCode = 1;
+    }
   } finally {
     await mongoose.disconnect();
   }
