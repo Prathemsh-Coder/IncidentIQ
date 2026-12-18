@@ -2,6 +2,12 @@
 
 A MERN incident tracker for teams handling service outages. Monitor public HTTPS endpoints, investigate failures and see which services still need attention after a recovery.
 
+**[Open the live demo](https://incidentiq-67x4.onrender.com/)** · [Check API and database readiness](https://incidentiq-67x4.onrender.com/healthz)
+
+Choose **Create account** and select **Include fictional services and incidents** to explore the dashboard. To try automatic incident creation without affecting a real app, follow the [outage and recovery walkthrough](#demo-trigger-and-recover-from-an-outage).
+
+The [free Render service](https://render.com/docs/free) can sleep after 15 minutes without incoming traffic. The first visit may take about a minute to load. Scheduled checks pause while the service sleeps.
+
 ![IncidentIQ overview showing sample incidents, service health and activity](./docs/overview.png)
 
 ## Run locally
